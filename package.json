@@ -12,6 +12,7 @@
     "dev:all": "node tools/dev-all.mjs",
     "build": "vite build",
     "build:web": "node tools/build-web.mjs",
+    "deploy:hf": "node tools/deploy-hf-space.mjs",
     "preview": "vite preview",
     "prestart": "npm run build",
     "start": "node server.mjs",
