@@ -2,7 +2,7 @@ import { render } from "preact";
 import { App } from "./App.jsx";
 import * as uiSignals from "./signals.js";
 import { createZip } from "./browserArchive.js";
-import { decodeGif, encodeGif, isAnimatedGifBlob } from "./browserGif.js";
+import { decodeGif, encodeGif, encodeGifski, isAnimatedGifBlob } from "./browserGif.js";
 import { createWebDetector } from "./webDetector.js";
 import { snapLayerToDetections } from "./trackingSnap.js";
 
@@ -22,7 +22,7 @@ render(<App />, document.getElementById("app"));
 // detector from the bundled application so desktop and web share the same UI.
 window.__censorStationWebDetector = createWebDetector();
 window.__censorStationArchive = { createZip };
-window.__censorStationGif = { decodeGif, encodeGif, isAnimatedGifBlob };
+window.__censorStationGif = { decodeGif, encodeGif, encodeGifski, isAnimatedGifBlob };
 window.__censorStationSignals = uiSignals;
 
 // The controller stays isolated while the UI is migrated component by component.

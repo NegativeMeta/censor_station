@@ -152,7 +152,9 @@ frames per file.
   the frame delays are uniform (`--fps` only supports one rate), otherwise
   Pillow preserves the exact timing. Install it with `brew install gifski`,
   `cargo install gifski`, or your system package manager.
-- Web: decoding uses `gifuct-js` and encoding uses `gifenc` (both MIT, pure
-  JS, bundled with the app). When the desktop server is reachable it is
-  preferred for extraction and assembly; otherwise the browser pipeline
-  takes over automatically.
+- Web: decoding uses `gifuct-js`; assembly uses the browser build of gifski
+  (`gifski-wasm`, AGPL-3.0+) with `gifenc` (MIT) as a fallback. The wasm
+  encoder runs in the main thread, so very long animations take longer than
+  the desktop binary but keep gifski's palette and temporal dithering quality.
+  When the desktop server is reachable it is preferred for extraction and
+  assembly; otherwise the browser pipeline takes over automatically.

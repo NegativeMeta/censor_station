@@ -136,6 +136,25 @@ export function encodeGif(frames, { width, height, loop = 0 } = {}) {
   return new Blob([gif.bytes()], { type: "image/gif" });
 }
 
+/** Encode with the browser build of gifski (higher-quality palettes and temporal dithering). */
+export async function encodeGifski(frames, { width, height, loop = 0, quality = 90 } = {}) {
+  if (!frames?.length || frames.length < 2) throw new Error("gifski necesita al menos dos frames.");
+  const { encode } = await import("gifski-wasm");
+  const imageFrames = frames.map((frame) => {
+    const rgba = frame.rgba instanceof Uint8ClampedArray ? frame.rgba : new Uint8ClampedArray(frame.rgba);
+    return new ImageData(rgba, width, height);
+  });
+  const bytes = await encode({
+    frames: imageFrames,
+    width,
+    height,
+    frameDurations: frames.map((frame) => clampDelay(frame.delay)),
+    quality: Math.max(1, Math.min(100, Number(quality) || 90)),
+    repeat: Math.max(0, Number(loop) || 0),
+  });
+  return new Blob([bytes], { type: "image/gif" });
+}
+
 /** Non-animated convenience check used before choosing the frame pipeline. */
 export function isAnimatedGifBlob(blob, name = "") {
   return blob?.type === "image/gif" || /\.gif$/i.test(name || "");

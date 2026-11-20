@@ -2043,9 +2043,19 @@ async function assembleGif(record) {
         encodeFrames.push({ ...(await frameDataUrlToRgba(frame.dataUrl, width, height)), delay: frame.delay, index: frame.index });
       }
       encodeFrames.sort((a, b) => a.index - b.index);
-      const blob = tools.encodeGif(encodeFrames, { width, height, loop: record.loop });
+      let blob = null;
+      let encoder = "gifenc";
+      if (tools.encodeGifski) {
+        try {
+          blob = await tools.encodeGifski(encodeFrames, { width, height, loop: record.loop, quality: 90 });
+          encoder = "gifski-wasm";
+        } catch (gifskiError) {
+          console.warn("gifski-wasm no disponible; usando gifenc.", gifskiError);
+        }
+      }
+      if (!blob) blob = tools.encodeGif(encodeFrames, { width, height, loop: record.loop });
       attempts += 1;
-      if ((!targetBytes || blob.size <= targetBytes) && (!best || blob.size > best.blob.size)) best = { blob, width, height, encoder: "gifenc" };
+      if ((!targetBytes || blob.size <= targetBytes) && (!best || blob.size > best.blob.size)) best = { blob, width, height, encoder };
       await new Promise((resolve) => requestAnimationFrame(resolve));
       return blob.size;
     };
