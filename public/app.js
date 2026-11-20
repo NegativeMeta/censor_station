@@ -2075,7 +2075,9 @@ async function assembleGif(record) {
   }
   if (targetBytes && result.blob.size > targetBytes) throw new Error(t("gif.tooLarge"));
   await writeGifOutput(record, result.blob);
-  $("gif-export-result").textContent = `${record.name}: ${result.width} × ${result.height} · ${(result.blob.size / 1000000).toFixed(2)} MB`;
+  const encoder = result.encoder || "desconocido";
+  $("gif-export-result").textContent = `${record.name}: ${result.width} × ${result.height} · ${(result.blob.size / 1000000).toFixed(2)} MB · ${encoder}`;
+  console.info(`[CensorStation] ${record.name}: GIF ensamblado con ${encoder} (${(result.blob.size / 1000000).toFixed(2)} MB)`);
   record.savedEncoder = result.encoder;
 }
 

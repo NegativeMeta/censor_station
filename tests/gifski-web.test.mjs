@@ -13,4 +13,6 @@ test("the browser pipeline prefers gifski-wasm and keeps gifenc as fallback", ()
   assert.match(appSource, /tools\.encodeGifski/);
   assert.match(appSource, /encoder = "gifski-wasm"/);
   assert.match(appSource, /tools\.encodeGif\(/);
+  assert.match(appSource, /console\.info\(`\[CensorStation\].*GIF ensamblado con/);
+  assert.match(appSource, /MB · \$\{encoder\}/);
 });
