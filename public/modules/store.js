@@ -32,7 +32,7 @@ const initialState = {
     queue: [],
   },
   queueSelection: new Set(),
-  tracking: { available: false, active: false, cancel: false, gifId: null, history: [] },
+  tracking: { available: false, server: false, active: false, cancel: false, gifId: null, history: [] },
   playback: { active: false, timer: 0, token: 0, frames: [], index: 0, savedIndex: -1, savedSelected: -1 },
 };
 

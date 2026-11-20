@@ -11,6 +11,7 @@
     "dev": "vite",
     "dev:all": "node tools/dev-all.mjs",
     "build": "vite build",
+    "build:web": "node tools/build-web.mjs",
     "preview": "vite preview",
     "prestart": "npm run build",
     "start": "node server.mjs",

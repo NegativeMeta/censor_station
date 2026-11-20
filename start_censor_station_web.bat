@@ -41,7 +41,7 @@ if not exist "node_modules" (
 )
 
 echo [Censor Station] Building the web version...
-call npm.cmd run build
+call npm.cmd run build:web
 if errorlevel 1 (
     echo [Censor Station] Web build failed.
     call :wait_for_key

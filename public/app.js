@@ -5,6 +5,8 @@ import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
 import { loadSettings, saveSettings } from "./modules/settings.js";
 import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
+import { apiUrl, isWebMode } from "./modules/runtime.js";
+import { trackLayerInBrowser } from "./modules/tracking.js";
 
 const uiSignals = window.__censorStationSignals || null;
 function setUiSignal(name, value) {
@@ -72,6 +74,11 @@ function gifRecordFor(item) {
 }
 
 async function decodeGifFrames(file, dataUrl, { onExtractProgress } = {}) {
+  if (isWebMode()) {
+    const tools = gifTools();
+    if (!tools) throw new Error("El decodificador GIF del navegador no está disponible.");
+    return { source: "browser", ...(await tools.decodeGif(file, { maxFrames: GIF_FRAME_CAP })) };
+  }
   // Prefer the streaming endpoint so the loading dialog counts frames live;
   // fall back to the single-shot endpoint (then the browser decoder) below.
   try {
@@ -81,7 +88,7 @@ async function decodeGifFrames(file, dataUrl, { onExtractProgress } = {}) {
     console.warn("GIF streaming extract unavailable; using single-shot extract.", streamError);
   }
   try {
-    const response = await fetch("/api/gif/extract", {
+    const response = await fetch(apiUrl("/api/gif/extract"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ dataUrl, maxFrames: GIF_FRAME_CAP }),
@@ -101,7 +108,7 @@ async function decodeGifFrames(file, dataUrl, { onExtractProgress } = {}) {
 
 /** Read the SSE stream from /api/gif/extract-stream; null when unsupported. */
 async function decodeGifFramesStream(dataUrl, onExtractProgress) {
-  const response = await fetch("/api/gif/extract-stream", {
+  const response = await fetch(apiUrl("/api/gif/extract-stream"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ dataUrl, maxFrames: GIF_FRAME_CAP }),
@@ -606,7 +613,8 @@ const layerView = createLayerView({
 function renderLayers() { layerView.render(); }
 
 async function folderRequest(payload) {
-  const response = await fetch("/api/folder", {
+  if (isWebMode()) throw new Error("El acceso a carpetas del servidor no está disponible en la versión web.");
+  const response = await fetch(apiUrl("/api/folder"), {
     method: "POST",
     headers: { "content-type": "application/json", "x-censor-station": "folder-access" },
     body: JSON.stringify(payload),
@@ -676,6 +684,7 @@ function localFolderHandle(id, name, subfolder = "") {
 
 async function pickFolder({ includeVideo = false } = {}) {
   if (window.showDirectoryPicker) return window.showDirectoryPicker({ mode: "readwrite" });
+  if (isWebMode()) return fileListFolder($("folder-input"), { includeVideo });
   try {
     const result = await folderRequest({ action: "pick" });
     if (result.cancelled) throw new DOMException("Cancelled", "AbortError");
@@ -812,6 +821,14 @@ function showGifLimitDialog({ name, count, limit }) {
   $("gif-limit-body").textContent = t("dialog.gifLimitBody", { name, count, limit });
   $("gif-limit-dismiss").textContent = t("dialog.dismiss");
   if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
+}
+
+async function loadTrackingImage(item) {
+  if (item.image) return item.image;
+  const image = new Image();
+  image.src = item.url;
+  await image.decode();
+  return image;
 }
 
 async function loadImage(item) {
@@ -1434,21 +1451,26 @@ async function propagateSelectedLayer() {
         $("tracking-progress-text").textContent = t("tracking.progress", { done, total, frame: target.frameIndex + 1 });
         let result = { tracked: true, layer: structuredClone(layer), confidence: 1 };
         if (method === "motion") {
-          const response = await fetch("/api/tracking", {
-            method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(60000),
-            body: JSON.stringify({
-              previous: previous.url,
-              following: target.url,
-              layer,
-              method,
-              confidence: layer.trackingConfidence ?? 1,
-              anchor: item.url,
-              anchorLayer: seed,
-              hintLayer: hint,
-            }),
-          });
-          result = await response.json();
-          if (!response.ok || !result.ok) throw new Error(result.message || "Tracking unavailable");
+          if (isWebMode() || !state.tracking.server) {
+            const [previousImage, followingImage] = await Promise.all([loadTrackingImage(previous), loadTrackingImage(target)]);
+            result = await trackLayerInBrowser({ previousImage, followingImage, layer, method });
+          } else {
+            const response = await fetch(apiUrl("/api/tracking"), {
+              method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(60000),
+              body: JSON.stringify({
+                previous: previous.url,
+                following: target.url,
+                layer,
+                method,
+                confidence: layer.trackingConfidence ?? 1,
+                anchor: item.url,
+                anchorLayer: seed,
+                hintLayer: hint,
+              }),
+            });
+            result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.message || "Tracking unavailable");
+          }
         }
         if (state.tracking.cancel) break;
         done += 1;
@@ -1532,10 +1554,21 @@ $("tracking-undo")?.addEventListener("click", undoPropagation);
 function cancelTracking() { state.tracking.cancel = true; $("tracking-cancel").disabled = true; }
 $("tracking-cancel")?.addEventListener("click", cancelTracking);
 $("tracking-dialog")?.addEventListener("cancel", (event) => { event.preventDefault(); cancelTracking(); });
-fetch("/api/tracking").then((response) => response.ok ? response.json() : null).then((result) => {
-  state.tracking.available = result?.ok === true;
+if (isWebMode()) {
+  state.tracking.available = true;
+  state.tracking.server = false;
   syncTrackingControls();
-}).catch(() => {});
+} else {
+  fetch(apiUrl("/api/tracking")).then((response) => response.ok ? response.json() : null).then((result) => {
+    state.tracking.server = result?.ok === true;
+    state.tracking.available = true;
+    syncTrackingControls();
+  }).catch(() => {
+    state.tracking.server = false;
+    state.tracking.available = true;
+    syncTrackingControls();
+  });
+}
 
 const GLOBAL_STYLE_KEYS = ["mode", "padding", "pixelFrequency", "pixelShape", "pixelIrregularity", "blurRadius", "blurPasses", "lineCount", "lineThickness", "lineAngle", "glowRadius", "glowStrength"];
 
@@ -1924,18 +1957,20 @@ async function assembleGif(record) {
     }
   }
   let result = null;
-  try {
-    const response = await fetch("/api/gif/assemble", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ loop: record.loop, quality: 90, targetBytes, frames }),
-    });
-    result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.message || "GIF assembly failed.");
-    result = { ...result, blob: dataUrlToBlob(result.dataUrl) };
-  } catch (serverError) {
-    console.warn("Server GIF assembly unavailable; using the browser encoder.", serverError);
-    result = null;
+  if (!isWebMode()) {
+    try {
+      const response = await fetch(apiUrl("/api/gif/assemble"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ loop: record.loop, quality: 90, targetBytes, frames }),
+      });
+      result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || "GIF assembly failed.");
+      result = { ...result, blob: dataUrlToBlob(result.dataUrl) };
+    } catch (serverError) {
+      console.warn("Server GIF assembly unavailable; using the browser encoder.", serverError);
+      result = null;
+    }
   }
   if (!result) {
     const tools = gifTools();
@@ -2065,13 +2100,15 @@ if ($("unload-model")) {
       console.warn("Could not unload the browser detector.", error);
     }
     let serverOk = true;
-    try {
-      const response = await fetch("/api/model/unload", { method: "POST" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || result.ok === false) throw new Error(result.message || "Unload failed.");
-    } catch (error) {
-      serverOk = false;
-      console.warn("Server model unload unavailable; the browser session was still released.", error);
+    if (!isWebMode()) {
+      try {
+        const response = await fetch(apiUrl("/api/model/unload"), { method: "POST" });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.ok === false) throw new Error(result.message || "Unload failed.");
+      } catch (error) {
+        serverOk = false;
+        console.warn("Server model unload unavailable; the browser session was still released.", error);
+      }
     }
     setNotice(t(serverOk ? "notice.modelUnloaded" : "notice.modelUnloadServerDown"));
   });
@@ -2175,7 +2212,8 @@ async function fetchDetections(image, { threshold, maskThreshold, classes } = {}
     }
   }
   if (!result) {
-    const response = await fetch("/api/detect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes }) });
+    if (isWebMode()) throw new Error("El detector del navegador no pudo cargar el modelo ONNX. Revisa la conexión o el modelo configurado.");
+    const response = await fetch(apiUrl("/api/detect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes }) });
     result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.message || result.hint || "Detector no disponible.");
   }
@@ -2364,8 +2402,9 @@ async function optimizeInBrowser(item) {
 }
 
 async function optimizeWithServer(item) {
+  if (isWebMode()) throw new Error("El optimizador del servidor no está disponible en la versión web.");
   const sourceDataUrl = await blobToDataUrl(item.file);
-  const response = await fetch("/api/optimize", {
+  const response = await fetch(apiUrl("/api/optimize"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

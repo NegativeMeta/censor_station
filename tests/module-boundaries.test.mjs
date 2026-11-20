@@ -24,6 +24,13 @@ test("the controller imports shared state and visual modules", () => {
   assert.doesNotMatch(appSource, /\$\("tracking-summary"\)\.textContent/);
   assert.doesNotMatch(appSource, /classList\.toggle\("active", button\.dataset\.styleButton/);
   assert.match(mainSource, /window\.__censorStationSignals = uiSignals/);
+  assert.match(mainSource, /CENSOR_STATION_CONFIG/);
+  assert.match(appSource, /from "\.\/modules\/runtime\.js"/);
+  assert.match(appSource, /from "\.\/modules\/tracking\.js"/);
+  assert.match(appSource, /trackLayerInBrowser/);
+  assert.match(appSource, /apiUrl\("\/api\/tracking"\)/);
+  assert.match(appSource, /isWebMode\(\) \|\| !state\.tracking\.server/);
+  assert.match(appSource, /if \(isWebMode\(\)\) throw new Error\("El detector/);
   assert.doesNotMatch(appSource, /censor-global-state/);
 });
 

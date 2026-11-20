@@ -8,6 +8,14 @@ import { snapLayerToDetections } from "./trackingSnap.js";
 
 window.__censorStationTracking = { snapLayerToDetections };
 
+const appMode = import.meta.env.VITE_APP_MODE === "web" ? "web" : "local";
+window.CENSOR_STATION_CONFIG = {
+  mode: appMode,
+  apiBase: import.meta.env.VITE_API_BASE || "",
+  webModelUrl: import.meta.env.VITE_WEB_MODEL_URL || (appMode === "web" ? "" : "/models/nsfw-anime-xl-x1280.onnx"),
+  ...(window.CENSOR_STATION_CONFIG || {}),
+};
+
 render(<App />, document.getElementById("app"));
 
 // The controller remains legacy JavaScript for now, but receives the browser
