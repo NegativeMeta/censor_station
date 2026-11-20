@@ -14,6 +14,6 @@ test("large images warm the layer thumbnail before the first click", () => {
 
 test("the first pointer-down defers layer chrome until after the brush paints", () => {
   assert.match(appSource, /const created = item\.detections\.length === 0/);
-  assert.match(appSource, /if \(created\) requestAnimationFrame\(\(\) => \{ renderLayers\(\); renderQueue\(\); syncControls\(\); \}\)/);
+  assert.match(appSource, /if \(created\) requestRender\(\{ layers: true, queue: true, controls: true \}\)/);
   assert.match(appSource, /function draw\(\) \{[\s\S]*?paintFrame\(item\);[\s\S]*?if \(!state\.brush\) \{/);
 });

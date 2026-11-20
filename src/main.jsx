@@ -20,6 +20,7 @@ window.__censorStationGif = { decodeGif, encodeGif, isAnimatedGifBlob };
 if (!window.__censorStationControllerLoaded) {
   window.__censorStationControllerLoaded = true;
   const controller = document.createElement("script");
+  controller.type = "module";
   controller.src = "/app.js";
   controller.async = false;
   document.body.append(controller);

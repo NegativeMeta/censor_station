@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const mainSource = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
+
+test("the controller imports shared state and visual modules", () => {
+  assert.match(appSource, /from "\.\/modules\/store\.js"/);
+  assert.match(appSource, /from "\.\/modules\/geometry\.js"/);
+  assert.match(appSource, /from "\.\/modules\/effects\.js"/);
+  assert.doesNotMatch(appSource, /^const state = \{/m);
+});
+
+test("the controller is injected as an ES module", () => {
+  assert.match(mainSource, /controller\.type = "module"/);
+  assert.match(mainSource, /controller\.src = "\/app\.js"/);
+});

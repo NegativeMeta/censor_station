@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { polygonBounds, renderPolygon } from "../public/modules/geometry.js";
 
 const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 const functionSource = (name) => {
@@ -19,14 +20,10 @@ const functionSource = (name) => {
   throw new Error(`Could not extract ${name}`);
 };
 
-const sandbox = {};
+const sandbox = { polygonBounds, renderPolygon };
 vm.createContext(sandbox);
 vm.runInContext([
-  functionSource("renderPolygon"),
-  functionSource("polygonBounds"),
   functionSource("paintBounds"),
-  "globalThis.renderPolygon = renderPolygon;",
-  "globalThis.polygonBounds = polygonBounds;",
   "globalThis.paintBounds = paintBounds;",
 ].join("\n"), sandbox);
 

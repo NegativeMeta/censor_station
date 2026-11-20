@@ -1,3 +1,7 @@
+import { state } from "./modules/store.js";
+import { clamp, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
+import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
+
 const TRANSLATIONS = {
   es: {
     "tabs.censor": "CENSURA", "tabs.optimizer": "OPTIMIZAR",
@@ -238,42 +242,6 @@ for (const [language, label] of Object.entries(TRACKING_SNAP_LABELS)) {
   TRANSLATIONS[language]["tracking.snapDetections"] = label;
 }
 
-const state = {
-  files: [],
-  current: -1,
-  singleMode: false,
-  inputHandle: null,
-  outputHandle: null,
-  selected: -1,
-  defaultMode: "pixelate",
-  brush: null,
-  analysis: { active: false, current: 0, completed: 0, total: 0, stepFraction: 0, timer: null },
-  optimizer: { files: [], current: -1, inputHandle: null, outputHandle: null, previewToken: 0 },
-  gifs: new Map(),
-  global: {
-    enabled: false,
-    mode: "pixelate",
-    padding: 8,
-    pixelFrequency: 100,
-    pixelShape: "square",
-    pixelIrregularity: 0,
-    blurRadius: 10,
-    blurPasses: 1,
-    lineCount: 6,
-    lineThickness: 8,
-    lineAngle: -10,
-    glowRadius: 20,
-    glowStrength: 100,
-    // Staged propagation: the current image previews instantly, the rest of
-    // the queue follows in idle-time chunks so the UI never freezes.
-    job: 0,
-    queue: [],
-  },
-  queueSelection: new Set(),
-  tracking: { available: false, active: false, cancel: false, gifId: null, history: [] },
-  playback: { active: false, timer: 0, token: 0, frames: [], index: 0, savedIndex: -1, savedSelected: -1 },
-};
-
 const GIF_FRAME_CAP = 300;
 const VIDEO_FRAME_RATE = 24;
 
@@ -475,7 +443,6 @@ const ADVANCED_STYLE_COPY = {
 };
 
 function advancedCopy(key) { return (ADVANCED_STYLE_COPY[currentLanguage] || ADVANCED_STYLE_COPY.en)[key] || key; }
-const advancedValue = (box, key, fallback) => Number.isFinite(Number(box?.[key])) ? Number(box[key]) : fallback;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("preview");
@@ -959,6 +926,67 @@ function scheduleLayerThumbnailWarmup(item) {
   else setTimeout(run, 80);
 }
 
+const layerRows = new WeakMap();
+
+function createLayerRow() {
+  const node = document.createElement("div");
+  node.className = "layer-row";
+  node.innerHTML = `
+    <button type="button" class="layer-select" data-layer-select="0" aria-pressed="false">
+      <canvas class="layer-mini-thumb" width="84" height="84" data-layer-thumb="0" aria-hidden="true"></canvas>
+      <span class="layer-copy"><strong></strong><small></small><em class="layer-part"></em></span>
+    </button>
+    <button type="button" class="layer-visibility" data-layer-visibility="0"></button>`;
+  node._select = node.querySelector("[data-layer-select]");
+  node._thumb = node.querySelector("[data-layer-thumb]");
+  node._name = node.querySelector(".layer-copy strong");
+  node._kind = node.querySelector(".layer-copy small");
+  node._part = node.querySelector(".layer-part");
+  node._visibility = node.querySelector("[data-layer-visibility]");
+  node._select.addEventListener("click", () => {
+    state.selected = Number(node._select.dataset.layerSelect);
+    state.brush = null;
+    renderLayers();
+    syncControls();
+    draw();
+  });
+  node._visibility.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const box = currentFile()?.detections[Number(node._visibility.dataset.layerVisibility)];
+    if (!box) return;
+    box.visible = box.visible === false;
+    renderLayers();
+    draw();
+  });
+  return node;
+}
+
+function updateLayerRow(node, box, index) {
+  const selected = index === state.selected;
+  const hidden = box.visible === false;
+  const mode = ["pixelate", "blur", "lines", "black", "glow-white", "white"].includes(box.mode) ? box.mode : "pixelate";
+  node._select.dataset.layerSelect = String(index);
+  node._select.classList.toggle("active", selected);
+  node._select.setAttribute("aria-pressed", String(selected));
+  node._select.setAttribute("aria-label", layerName(box, index));
+  node._thumb.dataset.layerThumb = String(index);
+  node._thumb.className = `layer-mini-thumb mode-${mode}`;
+  node._name.textContent = layerName(box, index);
+  node._kind.textContent = t(box.source === "manual" ? "layers.manual" : "layers.auto");
+  node._part.textContent = box.source === "manual" ? "" : detectedPartName(box);
+  node._part.hidden = box.source === "manual";
+  node._visibility.dataset.layerVisibility = String(index);
+  node._visibility.classList.toggle("off", hidden);
+  const action = t(hidden ? "layers.show" : "layers.hide");
+  node._visibility.title = action;
+  node._visibility.setAttribute("aria-label", action);
+  node._visibility.setAttribute("aria-pressed", String(!hidden));
+  if (node._visibility.dataset.hidden !== String(hidden)) {
+    node._visibility.innerHTML = layerVisibilityIcon(hidden);
+    node._visibility.dataset.hidden = String(hidden);
+  }
+}
+
 function renderLayers() {
   const list = $("layer-list");
   const item = currentFile();
@@ -967,33 +995,20 @@ function renderLayers() {
     list.textContent = item?.analyzed ? t("layers.noDetections") : t("layers.empty");
     return;
   }
+  if (list.classList.contains("empty-state")) list.textContent = "";
   list.className = "layer-list";
-  list.innerHTML = item.detections.map((box, index) => {
-    const mode = ["pixelate", "blur", "lines", "black", "glow-white", "white"].includes(box.mode) ? box.mode : "pixelate";
-    return `
-      <div class="layer-row">
-      <button class="layer-select ${index === state.selected ? "active" : ""}" data-layer-select="${index}" aria-label="${escapeHtml(layerName(box, index))}" aria-pressed="${index === state.selected}"><canvas class="layer-mini-thumb mode-${mode}" width="84" height="84" data-layer-thumb="${index}" aria-hidden="true"></canvas><span class="layer-copy"><strong>${escapeHtml(layerName(box, index))}</strong><small>${t(box.source === "manual" ? "layers.manual" : "layers.auto")}</small>${box.source === "manual" ? "" : `<em class="layer-part">${escapeHtml(detectedPartName(box))}</em>`}</span></button>
-      <button class="layer-visibility ${box.visible === false ? "off" : ""}" data-layer-visibility="${index}" title="${escapeHtml(t(box.visible === false ? "layers.show" : "layers.hide"))}" aria-label="${escapeHtml(t(box.visible === false ? "layers.show" : "layers.hide"))}" aria-pressed="${box.visible !== false}">${layerVisibilityIcon(box.visible === false)}</button>
-    </div>`;
-  }).join("");
-  renderLayerThumbnails(item);
-  list.querySelectorAll("[data-layer-select]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const index = Number(button.dataset.layerSelect);
-      state.selected = index;
-      state.brush = null;
-      renderLayers();
-      syncControls();
-      draw();
-    });
+  const fragment = document.createDocumentFragment();
+  item.detections.forEach((box, index) => {
+    let node = layerRows.get(box);
+    if (!node) {
+      node = createLayerRow();
+      layerRows.set(box, node);
+    }
+    updateLayerRow(node, box, index);
+    fragment.append(node);
   });
-  list.querySelectorAll("[data-layer-visibility]").forEach((button) => button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const box = item.detections[Number(button.dataset.layerVisibility)];
-    box.visible = box.visible === false;
-    renderLayers();
-    draw();
-  }));
+  list.replaceChildren(fragment);
+  renderLayerThumbnails(item);
 }
 
 async function folderRequest(payload) {
@@ -1274,6 +1289,34 @@ function draw() {
       : t("canvas.manualHint");
 }
 
+const pendingRender = { canvas: false, layers: false, queue: false, controls: false, frame: 0 };
+
+function requestRender(flags = {}) {
+  if (flags.canvas) pendingRender.canvas = true;
+  if (flags.layers) pendingRender.layers = true;
+  if (flags.queue) pendingRender.queue = true;
+  if (flags.controls) pendingRender.controls = true;
+  if (pendingRender.frame) return;
+  pendingRender.frame = requestAnimationFrame(flushRender);
+}
+
+function flushRender() {
+  if (pendingRender.frame) {
+    cancelAnimationFrame(pendingRender.frame);
+    pendingRender.frame = 0;
+  }
+  const work = { ...pendingRender };
+  pendingRender.canvas = false;
+  pendingRender.layers = false;
+  pendingRender.queue = false;
+  pendingRender.controls = false;
+  const item = currentFile();
+  if (work.canvas && item?.image) paintFrame(item);
+  if (work.layers) renderLayers();
+  if (work.queue) renderQueue();
+  if (work.controls) syncControls();
+}
+
 function paintFrame(item) {
   if (!item?.image) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1396,29 +1439,6 @@ async function togglePlayback() {
   step();
 }
 
-function tracePolygon(target, polygon) {
-  target.beginPath();
-  polygon.forEach(([x, y], index) => index ? target.lineTo(x, y) : target.moveTo(x, y));
-  target.closePath();
-}
-
-function renderPolygon(box) {
-  return box.polygon || [];
-}
-
-function polygonBounds(polygon) {
-  if (!polygon?.length) return null;
-  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-  for (const [x, y] of polygon) {
-    if (x < x1) x1 = x;
-    if (y < y1) y1 = y;
-    if (x > x2) x2 = x;
-    if (y > y2) y2 = y;
-  }
-  if (!Number.isFinite(x1)) return null;
-  return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
-}
-
 function snapLayerToDetections(layer, target, threshold) {
   return window.__censorStationTracking?.snapLayerToDetections?.(layer, target, threshold) || null;
 }
@@ -1435,68 +1455,6 @@ function paintBounds(box) {
   }
   if (!Number.isFinite(x1)) return null;
   return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
-}
-
-function drawSquareBar(target, x1, y1, x2, y2, thickness) {
-  const length = Math.max(1, Math.hypot(x2 - x1, y2 - y1));
-  const normalX = -(y2 - y1) / length * thickness / 2;
-  const normalY = (x2 - x1) / length * thickness / 2;
-  target.beginPath();
-  target.moveTo(x1 + normalX, y1 + normalY);
-  target.lineTo(x2 + normalX, y2 + normalY);
-  target.lineTo(x2 - normalX, y2 - normalY);
-  target.lineTo(x1 - normalX, y1 - normalY);
-  target.closePath();
-  target.fill();
-}
-
-function pixelBlockSize(box, renderScale) {
-  const frequency = advancedValue(box, "pixelFrequency", 100);
-  return Math.max(2, Math.round((24 - frequency / 9) * renderScale));
-}
-
-function tileNoise(x, y, seed = 0) {
-  const value = Math.sin(x * 12.9898 + y * 78.233 + seed * 37.719) * 43758.5453;
-  return value - Math.floor(value);
-}
-
-function drawAdvancedPixelate(target, source, width, height, block, box) {
-  target.imageSmoothingEnabled = false;
-  target.drawImage(source, 0, 0, source.width, source.height, 0, 0, width, height);
-  const shape = box.pixelShape || "square";
-  const irregularity = advancedValue(box, "pixelIrregularity", 0);
-  if (shape === "square" && irregularity <= 0) return;
-  const pixels = source.getContext("2d").getImageData(0, 0, source.width, source.height).data;
-  const jitter = block * irregularity / 180;
-  for (let row = 0, y = 0; y < height; row++, y += block) {
-    for (let column = 0, x = 0; x < width; column++, x += block) {
-      const sampleX = Math.min(source.width - 1, Math.floor((x + block / 2) / block));
-      const sampleY = Math.min(source.height - 1, Math.floor((y + block / 2) / block));
-      const offset = (sampleY * source.width + sampleX) * 4;
-      target.fillStyle = `rgb(${pixels[offset]}, ${pixels[offset + 1]}, ${pixels[offset + 2]})`;
-      const centerX = x + block / 2;
-      const centerY = y + block / 2;
-      target.beginPath();
-      if (shape === "circle") {
-        target.arc(centerX, centerY, block * .72, 0, Math.PI * 2);
-      } else if (shape === "diamond") {
-        const radius = block * .74;
-        target.moveTo(centerX, centerY - radius);
-        target.lineTo(centerX + radius, centerY);
-        target.lineTo(centerX, centerY + radius);
-        target.lineTo(centerX - radius, centerY);
-        target.closePath();
-      } else {
-        const corner = (index) => (tileNoise(column, row, index) - .5) * jitter;
-        target.moveTo(x + corner(1), y + corner(2));
-        target.lineTo(x + block + corner(3), y + corner(4));
-        target.lineTo(x + block + corner(5), y + block + corner(6));
-        target.lineTo(x + corner(7), y + block + corner(8));
-        target.closePath();
-      }
-      target.fill();
-    }
-  }
 }
 
 function createEffectLayer(image, box, width, height) {
@@ -1624,7 +1582,7 @@ canvas.addEventListener("pointerdown", (event) => {
   brushAt((event.clientX - rect.left) / scale, (event.clientY - rect.top) / scale);
   syncControls();
   // Let the censorship paint before rebuilding the layer row and its thumbnail.
-  if (created) requestAnimationFrame(() => { renderLayers(); renderQueue(); syncControls(); });
+  if (created) requestRender({ layers: true, queue: true, controls: true });
 });
 
 canvas.addEventListener("pointermove", (event) => {
@@ -1639,6 +1597,7 @@ canvas.addEventListener("pointermove", (event) => {
 
 canvas.addEventListener("pointerup", () => {
   state.brush = null;
+  flushRender();
   const item = currentFile();
   if (!item?.image) return;
   ensureLayerList(item);
@@ -1646,13 +1605,14 @@ canvas.addEventListener("pointerup", () => {
 });
 canvas.addEventListener("pointercancel", () => {
   state.brush = null;
+  flushRender();
   const item = currentFile();
   if (!item?.image) return;
   ensureLayerList(item);
   renderLayerThumbnails(item);
 });
 function brushRadius() { return Math.max(2, Number($("brush-size").value || 24)) / Number(canvas.dataset.scale || 1); }
-function brushAt(x, y) { brushLine(x, y, true); }
+function brushAt(x, y) { brushLine(x, y, true); flushRender(); }
 function brushLine(x, y, first = false) {
   if (!state.brush) return;
   const item = currentFile();
@@ -1671,10 +1631,9 @@ function brushLine(x, y, first = false) {
     box.brushEdits.push({ mode: state.brush.mode, x: previous && !first ? previous.x + (point.x - previous.x) * amount : point.x, y: previous && !first ? previous.y + (point.y - previous.y) * amount : point.y, radius });
   }
   state.brush.last = point;
-  draw();
+  requestRender({ canvas: true });
 }
 
-function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
 
 function renderAdvancedSettings(box) {
   const panel = $("style-advanced");
@@ -3033,3 +2992,4 @@ if (Number($("threshold").value) === 35) {
 }
 applyLanguage();
 syncControls();
+window.__censorStationState = state;
