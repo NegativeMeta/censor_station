@@ -45,7 +45,8 @@ test("style cards are enabled before a layer exists", () => {
   for (const mode of ["pixelate", "blur", "lines", "glow-white"]) {
     assert.doesNotMatch(settingsSource, new RegExp(`data-style-button="${mode}" disabled`));
   }
-  assert.match(appSource, /button\.disabled = false;/);
+  assert.doesNotMatch(settingsSource, /data-style-button="[^"]+"[^>]*disabled/);
+  assert.match(appSource, /setUiSignal\("activeStyle"/);
 });
 
 test("leading help text is not clipped by the accordion overflow", () => {

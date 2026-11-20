@@ -16,6 +16,12 @@ test("the controller imports shared state and visual modules", () => {
   assert.doesNotMatch(appSource, /^const state = \{/m);
   assert.match(appSource, /function applyStoredSettings\(\)/);
   assert.match(appSource, /document\.addEventListener\("change", persistSettings\)/);
+  assert.match(appSource, /setUiSignal\("queueCount"/);
+  assert.match(appSource, /setUiSignal\("activeStyle"/);
+  assert.match(appSource, /setUiSignal\("globalScopeText"/);
+  assert.doesNotMatch(appSource, /classList\.toggle\("active", button\.dataset\.styleButton/);
+  assert.match(mainSource, /window\.__censorStationSignals = uiSignals/);
+  assert.doesNotMatch(appSource, /censor-global-state/);
 });
 
 test("the controller is injected as an ES module", () => {

@@ -1,4 +1,4 @@
-export function createQueueView({ state, t, list, count, itemCount, onSelect }) {
+export function createQueueView({ state, t, list, onSelect }) {
   const rows = new Map();
 
   function fileStatus(file) {
@@ -73,8 +73,6 @@ export function createQueueView({ state, t, list, count, itemCount, onSelect }) 
   }
 
   function render() {
-    count.textContent = String(state.files.length);
-    itemCount.textContent = `ITEMS: ${state.files.length}`;
     if (!state.files.length) {
       rows.clear();
       list.className = "queue-list empty-state";

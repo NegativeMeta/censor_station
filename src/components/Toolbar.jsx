@@ -1,3 +1,5 @@
+import { itemCount } from "../signals.js";
+
 export function Toolbar() {
   return <section className="toolbar card">
     <div className="folder-actions">
@@ -8,7 +10,7 @@ export function Toolbar() {
       <input id="single-image-input" type="file" accept="image/*,video/mp4,.mp4" hidden />
       <input id="folder-input" type="file" accept="image/*,video/mp4,.mp4" multiple webkitdirectory directory hidden />
     </div>
-    <div className="toolbar-status-strip" aria-hidden="true"><span className="status-online">▮ ONLINE</span><span data-i18n="status.ready">STATUS: READY</span><span id="item-count">ITEMS: 0</span><span data-i18n="status.review">MODE: REVIEW</span></div>
+    <div className="toolbar-status-strip" aria-hidden="true"><span className="status-online">▮ ONLINE</span><span data-i18n="status.ready">STATUS: READY</span><span id="item-count">ITEMS: {itemCount.value}</span><span data-i18n="status.review">MODE: REVIEW</span></div>
     <div className="toolbar-actions">
       <button id="detect-all" className="button secondary" data-i18n-title="toolbar.analyze" disabled><span className="button-icon icon-radar" aria-hidden="true" /><span className="button-label" data-i18n="toolbar.analyze">-----</span></button>
       <button id="detect-single" className="button secondary" data-i18n-title="toolbar.analyzeImage" disabled hidden><span className="button-icon icon-radar" aria-hidden="true" /><span className="button-label" data-i18n="toolbar.analyzeImage">-----</span></button>

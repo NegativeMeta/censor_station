@@ -1,4 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle } from "../signals.js";
 
 function Accordion({ id, title, titleKey, children, className = "" }) {
   const [open, setOpen] = useState(false);
@@ -22,12 +23,7 @@ function Accordion({ id, title, titleKey, children, className = "" }) {
 }
 
 function GlobalApplyToggle() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    const sync = (event) => setOn(Boolean(event.detail));
-    window.addEventListener("censor-global-state", sync);
-    return () => window.removeEventListener("censor-global-state", sync);
-  }, []);
+  const on = globalEnabled.value;
   const toggle = () => {
     const next = !on;
     const checkbox = document.getElementById("global-enabled");
@@ -35,14 +31,13 @@ function GlobalApplyToggle() {
       checkbox.checked = next;
       checkbox.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    setOn(next);
   };
   return <>
     <input id="global-enabled" type="checkbox" hidden checked={on} onChange={() => {}} />
     <div className={`global-scope${on ? " is-on" : ""}`}>
       <div className="global-scope-copy">
         <strong className="censor-settings-label" data-i18n="global.title">GLOBAL</strong>
-        <span id="global-scope-count" className="global-scope-count" data-i18n="global.scopeEmpty">Sin capas todavía</span>
+        <span id="global-scope-count" className="global-scope-count">{globalScopeText.value}</span>
       </div>
       <button id="global-toggle" type="button" className={`global-switch${on ? " is-on" : ""}`}
         role="switch" aria-checked={on} aria-label="GLOBAL" data-i18n-title="global.help"
@@ -57,7 +52,7 @@ function GlobalApplyToggle() {
 
 export function SettingsPanel() {
   return <aside className="settings card">
-    <div className="panel-heading"><div className="panel-title-row"><h2 data-i18n="layers.title">SETTINGS</h2><span id="global-mode-chip" className="global-mode-chip" hidden>GLOBAL</span></div><span id="selected-badge" className="selection-badge" data-i18n="layers.none">Ninguna</span></div>
+    <div className="panel-heading"><div className="panel-title-row"><h2 data-i18n="layers.title">SETTINGS</h2><span id="global-mode-chip" className="global-mode-chip" hidden={!globalChipVisible.value}>{globalChipText.value}</span></div><span id="selected-badge" className="selection-badge">{selectedBadge.value || "Ninguna"}</span></div>
     <div className="settings-body">
       <Accordion id="layers-accordion" titleKey="layers.stack" title="LAYER STACK">
         <div id="layer-list" className="layer-list empty-state" data-i18n="layers.empty">Analiza una imagen para crear capas.</div>
@@ -92,10 +87,10 @@ export function SettingsPanel() {
         <label className="field-label censor-settings-label" data-i18n="censor.type">CENSOR TYPE</label>
         <label className="field-label" htmlFor="style-select" data-i18n="censor.style">Estilo de la selección</label>
         <div className="style-cards" role="group" data-i18n-aria-label="censor.style">
-          <button type="button" className="style-card style-pixel" data-style-button="pixelate"><span className="style-icon button-icon icon-pixel" aria-hidden="true" /><strong data-i18n="censor.pixelate">PIXELATE</strong><b>+</b></button>
-          <button type="button" className="style-card style-blur" data-style-button="blur"><span className="style-icon button-icon icon-blur" aria-hidden="true" /><strong data-i18n="censor.blur">BLUR</strong><b>+</b></button>
-          <button type="button" className="style-card style-lines" data-style-button="lines"><span className="style-icon button-icon icon-lines" aria-hidden="true" /><strong data-i18n="censor.lines">LÍNEAS</strong><b>+</b></button>
-          <button type="button" className="style-card style-glow" data-style-button="glow-white"><span className="style-icon button-icon icon-glow" aria-hidden="true" /><strong data-i18n="censor.glowWhite">BLANCO GLOW</strong><b>+</b></button>
+          <button type="button" className={`style-card style-pixel${activeStyle.value === "pixelate" ? " active" : ""}`} data-style-button="pixelate"><span className="style-icon button-icon icon-pixel" aria-hidden="true" /><strong data-i18n="censor.pixelate">PIXELATE</strong><b>+</b></button>
+          <button type="button" className={`style-card style-blur${activeStyle.value === "blur" ? " active" : ""}`} data-style-button="blur"><span className="style-icon button-icon icon-blur" aria-hidden="true" /><strong data-i18n="censor.blur">BLUR</strong><b>+</b></button>
+          <button type="button" className={`style-card style-lines${activeStyle.value === "lines" ? " active" : ""}`} data-style-button="lines"><span className="style-icon button-icon icon-lines" aria-hidden="true" /><strong data-i18n="censor.lines">LÍNEAS</strong><b>+</b></button>
+          <button type="button" className={`style-card style-glow${activeStyle.value === "glow-white" ? " active" : ""}`} data-style-button="glow-white"><span className="style-icon button-icon icon-glow" aria-hidden="true" /><strong data-i18n="censor.glowWhite">BLANCO GLOW</strong><b>+</b></button>
         </div>
         <select id="style-select" className="select style-select-hidden" disabled aria-hidden="true" tabIndex={-1}>
           <option value="pixelate" data-i18n="censor.pixelateOption">Píxeles</option><option value="blur" data-i18n="censor.blurOption">Desenfoque</option><option value="lines" data-i18n="censor.linesOption">Múltiples líneas negras</option><option value="glow-white" data-i18n="censor.glowWhiteOption">Blanco resplandeciente</option>

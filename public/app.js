@@ -6,6 +6,12 @@ import { loadSettings, saveSettings } from "./modules/settings.js";
 import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
 
+const uiSignals = window.__censorStationSignals || null;
+function setUiSignal(name, value) {
+  const signal = uiSignals?.[name];
+  if (signal) signal.value = value;
+}
+
 const CLASS_OPTIONS = [
   { value: "vagina", labelKey: "class.vagina", asset: "/assets/icons/genital_icons/pussy_icon.png", visible: true, enabled: true },
   { value: "penis", labelKey: "class.penis", asset: "/assets/icons/genital_icons/penis_icon.png", visible: true, enabled: true },
@@ -473,12 +479,14 @@ const queueView = createQueueView({
   state,
   t,
   list: $("queue-list"),
-  count: $("queue-count"),
-  itemCount: $("item-count"),
   onSelect: (index, event) => selectQueueItem(index, event),
 });
 
-function renderQueue() { queueView.render(); }
+function renderQueue() {
+  queueView.render();
+  setUiSignal("queueCount", state.files.length);
+  setUiSignal("itemCount", state.files.length);
+}
 
 function selectQueueItem(index, event = {}) {
   if (state.analysis.active || !state.files[index]) return;
@@ -1335,14 +1343,11 @@ function syncControls() {
   $("padding").disabled = !enabled || Boolean(box?.manualBlank);
   $("brush-size").disabled = !enabled;
   $("delete-box").disabled = !enabled;
-  $("selected-badge").textContent = enabled ? t("layers.selected", { index: state.selected + 1 }) : t("layers.none");
+  setUiSignal("selectedBadge", enabled ? t("layers.selected", { index: state.selected + 1 }) : t("layers.none"));
   syncGlobalControls();
   const activeMode = box?.mode || state.defaultMode;
   if (box) state.defaultMode = box.mode;
-  document.querySelectorAll("[data-style-button]").forEach((button) => {
-    button.disabled = false;
-    button.classList.toggle("active", button.dataset.styleButton === activeMode);
-  });
+  setUiSignal("activeStyle", activeMode);
   $("style-select").value = activeMode;
   if (enabled) {
     $("padding").value = box.padding;
@@ -1558,23 +1563,11 @@ function syncGlobalControls() {
   const toggle = $("global-enabled");
   const enabled = Boolean(toggle?.checked);
   state.global.enabled = enabled;
+  setUiSignal("globalEnabled", enabled);
   const { layers, images } = globalScopeCounts();
-  const count = $("global-scope-count");
-  if (count) count.textContent = layers ? t("global.scope", { layers, images }) : t("global.scopeEmpty");
-  const chip = $("global-mode-chip");
-  if (chip) {
-    chip.hidden = !enabled;
-    chip.textContent = t("global.chip", { layers });
-  }
-  const switchButton = $("global-toggle");
-  if (switchButton) {
-    switchButton.classList.toggle("is-on", enabled);
-    switchButton.setAttribute("aria-checked", String(enabled));
-  }
-  const scope = document.querySelector(".global-scope");
-  if (scope) scope.classList.toggle("is-on", enabled);
-  const stateLabel = $("global-switch-state");
-  if (stateLabel) stateLabel.textContent = enabled ? "ON" : "OFF";
+  setUiSignal("globalScopeText", layers ? t("global.scope", { layers, images }) : t("global.scopeEmpty"));
+  setUiSignal("globalChipVisible", enabled);
+  setUiSignal("globalChipText", t("global.chip", { layers }));
 }
 
 function applyCensorMode(mode) {
@@ -2640,7 +2633,6 @@ function applyStoredSettings() {
   $("mask-threshold-value").textContent = `${settings.maskThreshold}%`;
   $("mask-inset-value").textContent = `${settings.maskInset} px`;
   renderGifTargetSize();
-  window.dispatchEvent(new CustomEvent("censor-global-state", { detail: settings.global.enabled }));
 }
 
 window.addEventListener("resize", () => { if (state.playback.active) return; if (currentFile()?.image) { fitCanvas(currentFile()); draw(); } });
