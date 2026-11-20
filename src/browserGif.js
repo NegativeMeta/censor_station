@@ -12,7 +12,7 @@ export function clampDelay(value) {
 }
 
 /** Decode a GIF File/Blob into full-canvas RGBA frames. */
-export async function decodeGif(blob, { maxFrames = MAX_GIF_FRAMES } = {}) {
+export async function decodeGif(blob, { maxFrames = MAX_GIF_FRAMES, onExtractProgress } = {}) {
   const buffer = await blob.arrayBuffer();
   const parsed = parseGIF(new Uint8Array(buffer));
   const raw = decompressFrames(parsed, true);
@@ -21,6 +21,7 @@ export async function decodeGif(blob, { maxFrames = MAX_GIF_FRAMES } = {}) {
   const width = parsed.lsd?.width || raw[0].dims.width;
   const height = parsed.lsd?.height || raw[0].dims.height;
   const loop = extractLoop(parsed);
+  onExtractProgress?.(0, raw.length);
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -65,6 +66,10 @@ export async function decodeGif(blob, { maxFrames = MAX_GIF_FRAMES } = {}) {
     if (frame.disposalType === 2) {
       context.clearRect(dims.left, dims.top, dims.width, dims.height);
     }
+    onExtractProgress?.(index + 1, raw.length);
+    // The extraction itself is synchronous; yield so the loading dialog can
+    // repaint the counter while a long GIF is being expanded.
+    if (onExtractProgress) await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return { width, height, loop, frameCount: frames.length, frames };
 }

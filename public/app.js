@@ -77,7 +77,7 @@ async function decodeGifFrames(file, dataUrl, { onExtractProgress } = {}) {
   if (isWebMode()) {
     const tools = gifTools();
     if (!tools) throw new Error("El decodificador GIF del navegador no está disponible.");
-    return { source: "browser", ...(await tools.decodeGif(file, { maxFrames: GIF_FRAME_CAP })) };
+    return { source: "browser", ...(await tools.decodeGif(file, { maxFrames: GIF_FRAME_CAP, onExtractProgress })) };
   }
   // Prefer the streaming endpoint so the loading dialog counts frames live;
   // fall back to the single-shot endpoint (then the browser decoder) below.
@@ -102,7 +102,7 @@ async function decodeGifFrames(file, dataUrl, { onExtractProgress } = {}) {
     const tools = gifTools();
     if (!tools) throw serverError;
     console.warn("Desktop GIF decoder unavailable; using the browser decoder.", serverError);
-    return { source: "browser", ...(await tools.decodeGif(file, { maxFrames: GIF_FRAME_CAP })) };
+    return { source: "browser", ...(await tools.decodeGif(file, { maxFrames: GIF_FRAME_CAP, onExtractProgress })) };
   }
 }
 
