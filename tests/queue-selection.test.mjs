@@ -66,6 +66,7 @@ test("Analyze images uses multiple selected images, but one or none means the wh
       item.detections = [{ source: "auto", score: 0.9 }];
       item.analyzed = true;
     },
+    async showFile() {},
     renderLayers() { currentImageRefreshes += 1; },
     syncControls() {},
     draw() {},
@@ -139,6 +140,7 @@ test("cancelling a batch keeps completed updates and untouched images", async ()
       item.analyzed = true;
       if (item.name === "one.png") context.requestAnalysisCancel();
     },
+    async showFile() {},
     renderLayers() {},
     syncControls() {},
     draw() {},

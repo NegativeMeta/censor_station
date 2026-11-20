@@ -291,13 +291,13 @@ function updateSingleModeUi() {
     $("approve").querySelector(".button-label").textContent = t(actionKey);
     $("approve-all").querySelector(".button-label").textContent = t("actions.approveAll");
   }
-  const multiFiles = state.files.length > 1;
-  analyzeButton.title = t(multiFiles ? "toolbar.analyze" : "toolbar.analyzeImage");
+  analyzeButton.title = t("toolbar.aiHelp");
   analyzeButton.disabled = !state.files.length || state.analysis.active;
+  const multiFiles = state.files.length > 1;
   const detectSingleButton = $("detect-single");
   if (detectSingleButton) {
     detectSingleButton.querySelector(".button-label").textContent = t("toolbar.analyzeImage");
-    detectSingleButton.title = t("toolbar.analyzeImage");
+    detectSingleButton.title = t("toolbar.aiHelp");
     // Show only when there is a choice to make: 2+ items in the queue
     // (folder mode, or a single GIF expanded into frames). With just one
     // image both buttons would target the same file, so keep only one.
@@ -2188,6 +2188,7 @@ if ($("unload-model")) {
 /** Analyze one queue entry: the image currently shown in the editor. */
 async function detectCurrent() {
   const item = currentFile();
+  const index = state.current;
   if (!item || state.analysis.active) return;
   startAnalysisProgress(1);
   updateSingleModeUi();
@@ -2196,10 +2197,9 @@ async function detectCurrent() {
     startAnalysisStep(1, 0);
     await detectFile(item);
     updateAnalysisProgress(1, 1);
-    if (item.detections.length && state.selected < 0) state.selected = 0;
-    renderLayers();
-    syncControls();
-    draw();
+    // Re-open the analyzed frame so the canvas paints the full result, not
+    // the previous image/layer selection.
+    await showFile(index);
     renderQueue();
     setNotice(state.analysis.cancelRequested ? t("analysis.cancelledCurrent") : t("notice.analysisImageDone"));
   } catch (error) {
@@ -2251,7 +2251,13 @@ async function detectAll() {
       const frames = state.files.filter((item) => item.kind === "gif-frame" && item.gifId === gifId);
       record.analyzed = frames.length > 0 && frames.every((frame) => frame.analyzed);
     }
-    if (state.files.length && state.current < 0) await showFile(0);
+    // Show the image the user was reviewing, or the first analyzed target
+    // when the batch came from a queue selection. This repaints the canvas
+    // with the AI masks instead of leaving the previous frame visible.
+    const focus = targets.includes(state.current)
+      ? state.current
+      : targets.find((index) => state.files[index]?.analyzed) ?? (state.current >= 0 ? state.current : targets[0]);
+    if (focus >= 0 && focus < state.files.length) await showFile(focus);
     for (const { item, error } of failures) console.warn(`Could not analyze ${item.name}.`, error);
     setNotice(cancelled
       ? t("analysis.cancelled", { completed: done })
