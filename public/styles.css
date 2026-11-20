@@ -477,6 +477,24 @@ input[type="range"] { width: 100%; accent-color: var(--neon-pink); margin: 0 0 1
   letter-spacing: .09em;
   text-shadow: 2px 0 rgba(0,0,0,.25), 0 0 8px currentColor;
 }
+/* The AI labels are longer than the original commands. Let them use two lines
+   instead of spilling outside the clipped button shell on narrower toolbars. */
+.toolbar .toolbar-actions #detect-all,
+.toolbar .toolbar-actions #detect-single {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 10px;
+  gap: 7px;
+}
+.toolbar .toolbar-actions #detect-all .button-label,
+.toolbar .toolbar-actions #detect-single .button-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.05;
+  text-align: center;
+  letter-spacing: .045em;
+}
 .toolbar .toolbar-actions #detect-all,
 .toolbar .toolbar-actions #detect-single {
   color: #dffcff;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stylesSource = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
 const toolbarSource = readFileSync(new URL("../src/components/Toolbar.jsx", import.meta.url), "utf8");
 const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 
@@ -11,6 +12,11 @@ test("the AI buttons explain the GPU requirement", () => {
   assert.equal((i18nSource.match(/"toolbar\.aiHelp":/g) || []).length, 4);
   assert.match(appSource, /analyzeButton\.title = t\("toolbar\.aiHelp"\)/);
   assert.match(appSource, /detectSingleButton\.title = t\("toolbar\.aiHelp"\)/);
+});
+
+test("long AI labels wrap inside their buttons", () => {
+  assert.match(stylesSource, /#detect-all \.button-label,[\s\S]*?#detect-single \.button-label[\s\S]*?white-space: normal/);
+  assert.match(stylesSource, /#detect-all \.button-label[\s\S]*?overflow-wrap: anywhere/);
 });
 
 test("analyzed images repaint the canvas with the AI result", () => {
