@@ -10,9 +10,17 @@ const TRACKING_METHODS = ["motion", "fixed"];
 const OPTIMIZER_FORMATS = ["original", "webp", "jpeg", "png"];
 const CLASS_VALUES = ["vagina", "penis", "anus", "nipple", "pubic hair", "female face", "male face"];
 
+export const DEFAULT_STYLE_SETTINGS = Object.freeze({
+  pixelate: Object.freeze({ padding: 8, pixelFrequency: 100, pixelShape: "square", pixelIrregularity: 0 }),
+  blur: Object.freeze({ padding: 8, blurRadius: 10, blurPasses: 1 }),
+  lines: Object.freeze({ padding: 8, lineCount: 6, lineThickness: 8, lineAngle: -10 }),
+  "glow-white": Object.freeze({ padding: 8, glowRadius: 20, glowStrength: 100 }),
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   version: SETTINGS_VERSION,
   defaultMode: "pixelate",
+  styles: DEFAULT_STYLE_SETTINGS,
   global: {
     enabled: false,
     mode: "pixelate",
@@ -74,6 +82,31 @@ function normalizeGlobal(raw = {}) {
   };
 }
 
+function normalizeStyleProfile(raw = {}, defaults) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    padding: asNumber(source.padding, 0, 60, defaults.padding),
+    ...(("pixelFrequency" in defaults) ? { pixelFrequency: asNumber(source.pixelFrequency, 0, 100, defaults.pixelFrequency) } : {}),
+    ...(("pixelShape" in defaults) ? { pixelShape: asChoice(source.pixelShape, PIXEL_SHAPES, defaults.pixelShape) } : {}),
+    ...(("pixelIrregularity" in defaults) ? { pixelIrregularity: asNumber(source.pixelIrregularity, 0, 100, defaults.pixelIrregularity) } : {}),
+    ...(("blurRadius" in defaults) ? { blurRadius: asNumber(source.blurRadius, 1, 60, defaults.blurRadius) } : {}),
+    ...(("blurPasses" in defaults) ? { blurPasses: asNumber(source.blurPasses, 1, 4, defaults.blurPasses) } : {}),
+    ...(("lineCount" in defaults) ? { lineCount: asNumber(source.lineCount, 1, 24, defaults.lineCount) } : {}),
+    ...(("lineThickness" in defaults) ? { lineThickness: asNumber(source.lineThickness, 1, 40, defaults.lineThickness) } : {}),
+    ...(("lineAngle" in defaults) ? { lineAngle: asNumber(source.lineAngle, -90, 90, defaults.lineAngle) } : {}),
+    ...(("glowRadius" in defaults) ? { glowRadius: asNumber(source.glowRadius, 1, 60, defaults.glowRadius) } : {}),
+    ...(("glowStrength" in defaults) ? { glowStrength: asNumber(source.glowStrength, 0, 100, defaults.glowStrength) } : {}),
+  };
+}
+
+function normalizeStyles(raw = {}) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return Object.fromEntries(Object.entries(DEFAULT_STYLE_SETTINGS).map(([mode, defaults]) => [
+    mode,
+    normalizeStyleProfile(source[mode], defaults),
+  ]));
+}
+
 export function normalizeSettings(raw = {}) {
   const source = raw && typeof raw === "object" ? raw : {};
   const classes = source.classes && typeof source.classes === "object" ? source.classes : {};
@@ -82,6 +115,7 @@ export function normalizeSettings(raw = {}) {
   return {
     version: SETTINGS_VERSION,
     defaultMode: asChoice(source.defaultMode, MODES, DEFAULT_SETTINGS.defaultMode),
+    styles: normalizeStyles(source.styles),
     global: normalizeGlobal(source.global),
     brushSize: asNumber(source.brushSize, 4, 120, DEFAULT_SETTINGS.brushSize),
     padding: asNumber(source.padding, 0, 60, DEFAULT_SETTINGS.padding),

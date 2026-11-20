@@ -2,7 +2,7 @@ import { state } from "./modules/store.js";
 import { clamp, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
 import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
 import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
-import { loadSettings, saveSettings } from "./modules/settings.js";
+import { loadSettings, saveSettings, DEFAULT_STYLE_SETTINGS } from "./modules/settings.js";
 import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
 import { apiUrl, isWebMode } from "./modules/runtime.js";
@@ -1176,7 +1176,7 @@ function createMaskCanvas(box, width, height, scale, offsetX = 0, offsetY = 0) {
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
 function createManualLayer(item) {
-  item.detections.push(inheritGlobalSettings({ mode: state.defaultMode || "pixelate", padding: 0, source: "manual", class: "MANUAL", polygon: [], brushEdits: [], visible: true, manualBlank: true }));
+  item.detections.push(inheritGlobalSettings(applyStyleDefaults({ mode: state.defaultMode || "pixelate", padding: 0, source: "manual", class: "MANUAL", polygon: [], brushEdits: [], visible: true, manualBlank: true })));
   if (item.status !== "approved" && item.status !== "rejected") item.status = "edited";
   state.selected = item.detections.length - 1;
 }
@@ -1253,9 +1253,22 @@ function brushLine(x, y, first = false) {
 
 function renderAdvancedSettings(box) {
   const panel = $("style-advanced");
-  if (!box) { panel.hidden = true; panel.innerHTML = ""; delete panel.dataset.layout; return; }
+  const mode = box?.mode || state.defaultMode || "pixelate";
+  const values = box || { ...styleDefaults(mode), mode };
   panel.hidden = false;
-  syncAdvancedFields(panel, box.mode, box);
+  syncAdvancedFields(panel, mode, values);
+  panel.dataset.layer = box ? "1" : "0";
+}
+
+function styleDefaults(mode = state.defaultMode) {
+  return state.styles?.[mode] || DEFAULT_STYLE_SETTINGS[mode] || DEFAULT_STYLE_SETTINGS.pixelate;
+}
+
+function applyStyleDefaults(box, mode = state.defaultMode) {
+  const defaults = styleDefaults(mode);
+  box.mode = mode;
+  for (const [key, value] of Object.entries(defaults)) box[key] = value;
+  return box;
 }
 
 function syncAdvancedFields(panel, mode, values, global = false) {
@@ -1347,13 +1360,23 @@ document.querySelector(".settings").addEventListener("change", (event) => {
 
 $("style-advanced").addEventListener("input", (event) => {
   const input = event.target.closest("[data-advanced-key]");
+  if (!input) return;
   const box = currentFile()?.detections[state.selected];
-  if (!input || !box) return;
   const value = input instanceof HTMLSelectElement ? input.value : Number(input.value);
-  box[input.dataset.advancedKey] = value;
+  const key = input.dataset.advancedKey;
+  if (box) {
+    box[key] = value;
+    if (state.styles?.[box.mode]) state.styles[box.mode][key] = value;
+  } else {
+    const mode = state.defaultMode || "pixelate";
+    if (!state.styles) state.styles = {};
+    if (!state.styles[mode]) state.styles[mode] = { ...DEFAULT_STYLE_SETTINGS[mode] };
+    state.styles[mode][key] = value;
+  }
   const output = input.closest(".advanced-setting")?.querySelector("output");
-  if (output) output.textContent = `${value}${advancedSuffix(input.dataset.advancedKey)}`;
+  if (output) output.textContent = `${value}${advancedSuffix(key)}`;
   scheduleSettingsProcessing(state.global.enabled);
+  persistSettings();
 });
 
 function syncControls() {
@@ -1361,9 +1384,9 @@ function syncControls() {
   const box = currentFile()?.detections[state.selected];
   const enabled = Boolean(box);
   $("add-box").disabled = !currentFile();
-  $("style-select").disabled = !enabled;
-  $("padding").disabled = !enabled || Boolean(box?.manualBlank);
-  $("brush-size").disabled = !enabled;
+  $("style-select").disabled = !currentFile();
+  $("padding").disabled = !currentFile() || Boolean(box?.manualBlank);
+  $("brush-size").disabled = !currentFile();
   $("delete-box").disabled = !enabled;
   setUiSignal("selectedBadge", enabled ? t("layers.selected", { index: state.selected + 1 }) : t("layers.none"));
   syncGlobalControls();
@@ -1371,9 +1394,7 @@ function syncControls() {
   if (box) state.defaultMode = box.mode;
   setUiSignal("activeStyle", activeMode);
   $("style-select").value = activeMode;
-  if (enabled) {
-    $("padding").value = box.padding;
-  }
+  $("padding").value = enabled ? box.padding : styleDefaults(activeMode).padding;
   setUiSignal("paddingValue", `${$("padding").value} px`);
   setUiSignal("brushSizeValue", `${$("brush-size").value} px`);
   renderAdvancedSettings(box);
@@ -1619,7 +1640,22 @@ function applyCensorMode(mode) {
 }
 $("style-select").addEventListener("change", (event) => applyCensorMode(event.target.value));
 document.querySelectorAll("[data-style-button]").forEach((button) => button.addEventListener("click", () => applyCensorMode(button.dataset.styleButton)));
-$("padding").addEventListener("input", (event) => { setUiSignal("paddingValue", `${event.target.value} px`); updateSelected("padding", Number(event.target.value), true); });
+$("padding").addEventListener("input", (event) => {
+  const value = Number(event.target.value);
+  setUiSignal("paddingValue", `${event.target.value} px`);
+  const box = currentFile()?.detections[state.selected];
+  if (box) {
+    updateSelected("padding", value, true);
+    if (state.styles?.[box.mode]) state.styles[box.mode].padding = value;
+    persistSettings();
+  } else {
+    const mode = state.defaultMode || "pixelate";
+    if (!state.styles) state.styles = {};
+    if (!state.styles[mode]) state.styles[mode] = { ...DEFAULT_STYLE_SETTINGS[mode] };
+    state.styles[mode].padding = value;
+    persistSettings();
+  }
+});
 $("global-enabled").addEventListener("change", (event) => {
   state.global.enabled = event.target.checked;
   if (state.global.enabled) {
@@ -2222,10 +2258,17 @@ async function fetchDetections(image, { threshold, maskThreshold, classes } = {}
     result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.message || result.hint || "Detector no disponible.");
   }
-  return (result.detections || []).map((detection) => inheritGlobalSettings({
+  return (result.detections || []).map((detection) => inheritGlobalSettings(applyStyleDefaults({
     polygon: detection.polygon || [],
-    mode: "pixelate", padding: Number($("padding").value), maskInset: Number($("mask-inset").value), source: "auto", class: detection.class, score: detection.score, brushEdits: [], visible: true,
-  }));
+    mode: state.defaultMode || "pixelate",
+    padding: Number($("padding").value),
+    maskInset: Number($("mask-inset").value),
+    source: "auto",
+    class: detection.class,
+    score: detection.score,
+    brushEdits: [],
+    visible: true,
+  }, state.defaultMode || "pixelate")));
 }
 
 async function detectFile(item, { throwOnError = false } = {}) {
@@ -2613,6 +2656,7 @@ function collectSettings() {
   const value = (id) => Number($(id).value);
   return {
     defaultMode: state.defaultMode,
+    styles: state.styles,
     global: {
       enabled: Boolean($("global-enabled")?.checked),
       mode: state.global.mode,
@@ -2655,6 +2699,7 @@ function persistSettings() {
 function applyStoredSettings() {
   const settings = loadSettings();
   state.defaultMode = settings.defaultMode;
+  state.styles = settings.styles;
   Object.assign(state.global, settings.global);
   for (const option of CLASS_OPTIONS) {
     if (typeof settings.classes[option.value] === "boolean") option.enabled = settings.classes[option.value];

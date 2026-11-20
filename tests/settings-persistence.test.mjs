@@ -47,6 +47,32 @@ test("settings round-trip through the versioned storage key", () => {
   assert.match(storage.getItem(SETTINGS_STORAGE_KEY), /"version":1/);
 });
 
+test("per-censor-type adjustments round-trip and are normalized", () => {
+  const storage = memoryStorage();
+  saveSettings({
+    defaultMode: "blur",
+    styles: {
+      pixelate: { pixelFrequency: 42, pixelShape: "circle", padding: 14 },
+      blur: { blurRadius: 25, blurPasses: 3 },
+      lines: { lineCount: 9, lineAngle: 30 },
+      "glow-white": { glowRadius: 35, glowStrength: 60 },
+    },
+  }, storage);
+  const loaded = loadSettings(storage);
+  assert.equal(loaded.styles.pixelate.pixelFrequency, 42);
+  assert.equal(loaded.styles.pixelate.pixelShape, "circle");
+  assert.equal(loaded.styles.pixelate.padding, 14);
+  assert.equal(loaded.styles.blur.blurRadius, 25);
+  assert.equal(loaded.styles.blur.blurPasses, 3);
+  assert.equal(loaded.styles.lines.lineCount, 9);
+  assert.equal(loaded.styles.lines.lineAngle, 30);
+  assert.equal(loaded.styles["glow-white"].glowRadius, 35);
+  const fallback = normalizeSettings({ styles: { pixelate: { pixelShape: "blob", pixelFrequency: 999 } } });
+  assert.equal(fallback.styles.pixelate.pixelShape, "square");
+  assert.equal(fallback.styles.pixelate.pixelFrequency, 100);
+  assert.equal(fallback.styles.blur.blurRadius, DEFAULT_SETTINGS.styles.blur.blurRadius);
+});
+
 test("invalid values are normalized instead of corrupting the controls", () => {
   const settings = normalizeSettings({
     defaultMode: "not-a-mode",
