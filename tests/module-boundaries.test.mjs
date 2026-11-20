@@ -9,6 +9,7 @@ test("the controller imports shared state and visual modules", () => {
   assert.match(appSource, /from "\.\/modules\/store\.js"/);
   assert.match(appSource, /from "\.\/modules\/geometry\.js"/);
   assert.match(appSource, /from "\.\/modules\/effects\.js"/);
+  assert.match(appSource, /from "\.\/modules\/i18n\.js"/);
   assert.doesNotMatch(appSource, /^const state = \{/m);
 });
 

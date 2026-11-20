@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 const stylesSource = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
 const accordionSource = readFileSync(new URL("../public/accordion.css", import.meta.url), "utf8");
 const settingsSource = readFileSync(new URL("../src/components/SettingsPanel.jsx", import.meta.url), "utf8");
@@ -29,7 +30,7 @@ test("GIF intake leaves the canvas on its first frame", () => {
 
 test("edited status is translated in every locale", () => {
   for (const label of ["Editado", "Edited", "編集済み", "已编辑"]) {
-    assert.match(appSource, new RegExp(`"status\\.edited": "${label}"`));
+    assert.match(i18nSource, new RegExp(`"status\\.edited": "${label}"`));
   }
 });
 
