@@ -1425,6 +1425,24 @@ function markTrackingFailed(target, batchId) {
   if (target.status !== "approved" && target.status !== "rejected") target.status = "pending";
 }
 
+function yieldTrackingStep() {
+  // requestAnimationFrame is paused in background tabs, which used to freeze
+  // propagation until the user returned. Race it with a timer so tracking can
+  // continue (at a throttled browser rate) while the tab is hidden.
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(finish, 100);
+    if (document.visibilityState === "visible") requestAnimationFrame(finish);
+  });
+}
+
 async function propagateSelectedLayer() {
   const item = currentFile();
   const source = item?.detections[state.selected];
@@ -1527,7 +1545,7 @@ async function propagateSelectedLayer() {
         lastReached = target;
         currentTarget = null;
         // Yield even in fixed-position mode so cancel and progress can render.
-        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await yieldTrackingStep();
       }
       if (state.tracking.cancel || stopped) break;
     }
