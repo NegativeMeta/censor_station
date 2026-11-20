@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle } from "../signals.js";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, maskThresholdValue, maskInsetValue, trackingSummary } from "../signals.js";
 
 function Accordion({ id, title, titleKey, children, className = "" }) {
   const [open, setOpen] = useState(false);
@@ -62,18 +62,18 @@ export function SettingsPanel() {
       <Accordion id="censor-settings" titleKey="censor.settings" title="CENSOR SETTINGS">
       <div id="options" className="censor-settings-group">
         <label className="field-label censor-settings-label" data-i18n="controls.optionsTitle">OPTIONS</label>
-        <div className="field-row"><label className="field-label" htmlFor="padding" data-i18n="controls.padding">Margen de seguridad</label><output id="padding-value">8 px</output></div>
+        <div className="field-row"><label className="field-label" htmlFor="padding" data-i18n="controls.padding">Margen de seguridad</label><output id="padding-value">{paddingValue.value}</output></div>
         <input id="padding" type="range" min="0" max="60" value="8" disabled />
-        <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">24 px</output></div>
+        <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">{brushSizeValue.value}</output></div>
         <input id="brush-size" type="range" min="4" max="120" value="24" disabled />
-        <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">85%</output></div>
+        <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">{thresholdValue.value}</output></div>
         <input id="threshold" type="range" min="10" max="90" value="85" />
         <p className="help" data-i18n="controls.thresholdHelp">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</p>
         <div hidden>
-          <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">90%</output></div>
+          <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
           <input id="mask-threshold" type="range" min="45" max="90" value="90" />
           <p className="help" data-i18n="controls.maskThresholdHelp">Ciñe el borde al cuerpo subiendo el valor. Reanaliza para aplicarlo.</p>
-          <div className="field-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><output id="mask-inset-value">1 px</output></div>
+          <div className="field-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><output id="mask-inset-value">{maskInsetValue.value}</output></div>
           <input id="mask-inset" type="range" min="0" max="4" step="1" value="1" />
           <p className="help" data-i18n="controls.maskInsetHelp">Recorta un poco el borde de las máscaras automáticas.</p>
         </div>
@@ -112,7 +112,7 @@ export function SettingsPanel() {
         <div className="tracking-range"><label><span data-i18n="tracking.start">First frame</span><input id="tracking-start" type="number" min="1" defaultValue="1" /></label><label><span data-i18n="tracking.end">Last frame</span><input id="tracking-end" type="number" min="1" defaultValue="1" /></label></div>
         <button id="tracking-run" className="button secondary" disabled data-i18n="tracking.run">Propagate layer</button>
         <button id="tracking-undo" className="button ghost-danger" disabled data-i18n="tracking.undo">Undo propagation</button>
-        <p id="tracking-summary" className="help" aria-live="polite" />
+        <p id="tracking-summary" className="help" aria-live="polite">{trackingSummary.value}</p>
       </Accordion>
 
       <dialog id="tracking-dialog" className="tracking-dialog" aria-labelledby="tracking-title">

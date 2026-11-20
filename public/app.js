@@ -1352,8 +1352,8 @@ function syncControls() {
   if (enabled) {
     $("padding").value = box.padding;
   }
-  $("padding-value").textContent = `${$("padding").value} px`;
-  $("brush-size-value").textContent = `${$("brush-size").value} px`;
+  setUiSignal("paddingValue", `${$("padding").value} px`);
+  setUiSignal("brushSizeValue", `${$("brush-size").value} px`);
   renderAdvancedSettings(box);
   refreshPlayAvailability();
 }
@@ -1369,7 +1369,7 @@ function syncTrackingControls() {
     state.tracking.gifId = item?.gifId;
     $("tracking-start").value = String((frames[0]?.frameIndex ?? 0) + 1);
     $("tracking-end").value = String((frames.at(-1)?.frameIndex ?? 0) + 1);
-    $("tracking-summary").textContent = "";
+    setUiSignal("trackingSummary", "");
   }
   const max = (frames.at(-1)?.frameIndex ?? 0) + 1;
   $("tracking-start").max = $("tracking-end").max = String(max);
@@ -1498,7 +1498,7 @@ async function propagateSelectedLayer() {
     const message = failure || t(state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.stopped" : "tracking.done", {
       count: batch.added.length, frames: batch.stopped.map((frame) => frame.frameIndex + 1).join(", "),
     });
-    $("tracking-summary").textContent = message;
+    setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
     // The next tracking pass resumes from the frame this one reached.
@@ -1523,7 +1523,7 @@ function undoPropagation() {
   }
   for (const target of batch.stopped) if (target.trackingLost === batch.id) { delete target.trackingLost; if (target.status === "pending") target.status = ""; }
   state.selected = Math.min(state.selected, (currentFile()?.detections.length || 0) - 1);
-  $("tracking-summary").textContent = t("tracking.undone");
+  setUiSignal("trackingSummary", t("tracking.undone"));
   renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
 }
 
@@ -1581,7 +1581,7 @@ function applyCensorMode(mode) {
 }
 $("style-select").addEventListener("change", (event) => applyCensorMode(event.target.value));
 document.querySelectorAll("[data-style-button]").forEach((button) => button.addEventListener("click", () => applyCensorMode(button.dataset.styleButton)));
-$("padding").addEventListener("input", (event) => { $("padding-value").textContent = `${event.target.value} px`; updateSelected("padding", Number(event.target.value), true); });
+$("padding").addEventListener("input", (event) => { setUiSignal("paddingValue", `${event.target.value} px`); updateSelected("padding", Number(event.target.value), true); });
 $("global-enabled").addEventListener("change", (event) => {
   state.global.enabled = event.target.checked;
   if (state.global.enabled) {
@@ -1597,12 +1597,12 @@ $("global-enabled").addEventListener("change", (event) => {
   }
   syncControls();
 });
-$("brush-size").addEventListener("input", (event) => { $("brush-size-value").textContent = `${event.target.value} px`; });
-$("threshold").addEventListener("input", (event) => { $("threshold-value").textContent = `${event.target.value}%`; });
-$("mask-threshold").addEventListener("input", (event) => { $("mask-threshold-value").textContent = `${event.target.value}%`; });
+$("brush-size").addEventListener("input", (event) => { setUiSignal("brushSizeValue", `${event.target.value} px`); });
+$("threshold").addEventListener("input", (event) => { setUiSignal("thresholdValue", `${event.target.value}%`); });
+$("mask-threshold").addEventListener("input", (event) => { setUiSignal("maskThresholdValue", `${event.target.value}%`); });
 $("mask-inset").addEventListener("input", (event) => {
   const value = Number(event.target.value);
-  $("mask-inset-value").textContent = `${value} px`;
+  setUiSignal("maskInsetValue", `${value} px`);
   currentFile()?.detections.filter((box) => box.source === "auto").forEach((box) => { box.maskInset = value; });
   scheduleSettingsProcessing();
 });
@@ -2629,16 +2629,16 @@ function applyStoredSettings() {
   setValue("optimizer-quality", settings.optimizer.quality);
   $("optimizer-lossless").checked = settings.optimizer.lossless;
   $("global-enabled").checked = settings.global.enabled;
-  $("threshold-value").textContent = `${settings.threshold}%`;
-  $("mask-threshold-value").textContent = `${settings.maskThreshold}%`;
-  $("mask-inset-value").textContent = `${settings.maskInset} px`;
+  setUiSignal("thresholdValue", `${settings.threshold}%`);
+  setUiSignal("maskThresholdValue", `${settings.maskThreshold}%`);
+  setUiSignal("maskInsetValue", `${settings.maskInset} px`);
   renderGifTargetSize();
 }
 
 window.addEventListener("resize", () => { if (state.playback.active) return; if (currentFile()?.image) { fitCanvas(currentFile()); draw(); } });
 if (Number($("threshold").value) === 35) {
   $("threshold").value = "85";
-  $("threshold-value").textContent = "85%";
+  setUiSignal("thresholdValue", "85%");
 }
 applyStoredSettings();
 applyLanguage();

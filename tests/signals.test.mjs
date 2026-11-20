@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeStyle, globalChipText, globalChipVisible, globalEnabled, globalScopeText, itemCount, queueCount, selectedBadge } from "../src/signals.js";
+import { activeStyle, brushSizeValue, globalChipText, globalChipVisible, globalEnabled, globalScopeText, itemCount, maskInsetValue, maskThresholdValue, paddingValue, queueCount, selectedBadge, thresholdValue, trackingSummary } from "../src/signals.js";
 
 test("UI signals carry the shared values used by the Preact shell", () => {
   queueCount.value = 3;
@@ -11,6 +11,12 @@ test("UI signals carry the shared values used by the Preact shell", () => {
   globalScopeText.value = "12 capas · 3 imágenes";
   globalChipText.value = "GLOBAL · 12";
   globalChipVisible.value = true;
+  paddingValue.value = "22 px";
+  brushSizeValue.value = "55 px";
+  thresholdValue.value = "70%";
+  maskThresholdValue.value = "80%";
+  maskInsetValue.value = "3 px";
+  trackingSummary.value = "Propagación completa";
   assert.equal(queueCount.value, 3);
   assert.equal(itemCount.value, 3);
   assert.equal(selectedBadge.value, "Capa 2");
@@ -19,4 +25,10 @@ test("UI signals carry the shared values used by the Preact shell", () => {
   assert.equal(globalScopeText.value, "12 capas · 3 imágenes");
   assert.equal(globalChipText.value, "GLOBAL · 12");
   assert.equal(globalChipVisible.value, true);
+  assert.equal(paddingValue.value, "22 px");
+  assert.equal(brushSizeValue.value, "55 px");
+  assert.equal(thresholdValue.value, "70%");
+  assert.equal(maskThresholdValue.value, "80%");
+  assert.equal(maskInsetValue.value, "3 px");
+  assert.equal(trackingSummary.value, "Propagación completa");
 });

@@ -44,7 +44,7 @@ test("analysis cancellation waits for the current image and the default threshol
   const editorSource = readFileSync(new URL("../src/components/EditorPanel.jsx", import.meta.url), "utf8");
   assert.match(editorSource, /id="cancel-analysis"/);
   const settingsSource = readFileSync(new URL("../src/components/SettingsPanel.jsx", import.meta.url), "utf8");
-  assert.match(settingsSource, /id="threshold-value">85%/);
+  assert.match(settingsSource, /id="threshold-value">\{thresholdValue\.value\}/);
   assert.match(settingsSource, /id="threshold"[^>]*value="85"/);
   const serverSource = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
   assert.match(serverSource, /clamp\(payload\.threshold, 0\.01, 0\.99, 0\.85\)/);
