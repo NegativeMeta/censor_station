@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const layersSource = readFileSync(new URL("../public/modules/layers.js", import.meta.url), "utf8");
 
 test("layer rows are reused instead of rebuilt", () => {
-  assert.match(appSource, /const layerRows = new WeakMap\(\)/);
-  assert.match(appSource, /function createLayerRow\(\)/);
-  assert.match(appSource, /function updateLayerRow\(node, box, index\)/);
-  assert.match(appSource, /list\.replaceChildren\(fragment\)/);
-  assert.doesNotMatch(appSource, /list\.innerHTML = item\.detections\.map/);
+  assert.match(layersSource, /const rows = new WeakMap\(\)/);
+  assert.match(layersSource, /function createRow\(\)/);
+  assert.match(layersSource, /function updateRow\(node, box, index\)/);
+  assert.match(layersSource, /list\.replaceChildren\(fragment\)/);
+  assert.doesNotMatch(layersSource, /list\.innerHTML = item\.detections\.map/);
+  assert.match(appSource, /createLayerView/);
 });
 
 test("brush paints are coalesced into one animation frame", () => {
@@ -21,8 +23,8 @@ test("brush paints are coalesced into one animation frame", () => {
 });
 
 test("the reused row keeps its selection and visibility handlers", () => {
-  assert.match(appSource, /node\._select\.dataset\.layerSelect = String\(index\)/);
-  assert.match(appSource, /node\._visibility\.dataset\.layerVisibility = String\(index\)/);
-  assert.match(appSource, /node\._select\.addEventListener\("click"/);
-  assert.match(appSource, /node\._visibility\.addEventListener\("click"/);
+  assert.match(layersSource, /node\._select\.dataset\.layerSelect = String\(index\)/);
+  assert.match(layersSource, /node\._visibility\.dataset\.layerVisibility = String\(index\)/);
+  assert.match(layersSource, /node\._select\.addEventListener\("click"/);
+  assert.match(layersSource, /node\._visibility\.addEventListener\("click"/);
 });

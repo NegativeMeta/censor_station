@@ -11,6 +11,8 @@ test("the controller imports shared state and visual modules", () => {
   assert.match(appSource, /from "\.\/modules\/effects\.js"/);
   assert.match(appSource, /from "\.\/modules\/i18n\.js"/);
   assert.match(appSource, /from "\.\/modules\/settings\.js"/);
+  assert.match(appSource, /from "\.\/modules\/queue\.js"/);
+  assert.match(appSource, /from "\.\/modules\/layers\.js"/);
   assert.doesNotMatch(appSource, /^const state = \{/m);
   assert.match(appSource, /function applyStoredSettings\(\)/);
   assert.match(appSource, /document\.addEventListener\("change", persistSettings\)/);

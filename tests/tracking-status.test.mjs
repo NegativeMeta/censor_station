@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const queueModuleSource = readFileSync(new URL("../public/modules/queue.js", import.meta.url), "utf8");
 const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 const stylesSource = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
 const accordionSource = readFileSync(new URL("../public/accordion.css", import.meta.url), "utf8");
@@ -17,9 +18,9 @@ test("tracking marks applied frames edited and stopped frames pending", () => {
 });
 
 test("failed tracking frames render a red pending status", () => {
-  assert.match(appSource, /const failed = Boolean\(file\.trackingLost\)/);
-  assert.match(appSource, /\$\{failed \? " tracking-failed"/);
-  assert.match(appSource, /const statusClass = failed \? "failed"/);
+  assert.match(queueModuleSource, /const failed = Boolean\(file\.trackingLost\)/);
+  assert.match(queueModuleSource, /\$\{failed \? " tracking-failed"/);
+  assert.match(queueModuleSource, /const statusClass = failed \? "failed"/);
   assert.match(stylesSource, /\.queue-status\.failed/);
   assert.match(stylesSource, /\.queue-status\.edited/);
 });

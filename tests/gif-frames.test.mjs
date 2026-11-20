@@ -6,6 +6,8 @@ import { readJsonBody } from "../tools/server/image-api.mjs";
 
 const gifSource = readFileSync(new URL("../tools/python/gif.py", import.meta.url), "utf8");
 const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const queueModuleSource = readFileSync(new URL("../public/modules/queue.js", import.meta.url), "utf8");
+const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 
 test("desktop gif worker auto-uses gifski for uniform delays, pillow otherwise", () => {
   assert.match(gifSource, /gifski_binary\(\) and delays_are_uniform\(delays\)/);
@@ -52,7 +54,7 @@ test("analysis cancellation waits for the current image and the default threshol
 
 test("all gif frames queue as pending images with timing metadata", () => {
   assert.match(appSource, /function makeGifFrameFile/);
-  assert.match(appSource, /file\.mediaType === "video" \? "MP4" : "GIF"/);
+  assert.match(queueModuleSource, /file\.mediaType === "video" \? "MP4" : "GIF"/);
   assert.match(appSource, /function assembleGif/);
   assert.match(appSource, /function expandGifIntake/);
   assert.match(appSource, /notice\.gifReady/);
@@ -101,11 +103,13 @@ test("Analyze images targets queue selection without a separate help or action b
     /function queueAnalysisTargets/,
     /async function detectAll/,
     /state\.queueSelection/,
-    /selected-for-analysis/,
-    /node\.setAttribute\("aria-pressed", pressed\)/,
     /event\.ctrlKey \|\| event\.metaKey/,
     /function removeLegacyQueueSelectionUi/,
   ]) assert.match(appSource, snippet);
+  for (const snippet of [
+    /selected-for-analysis/,
+    /node\.setAttribute\("aria-pressed", pressed\)/,
+  ]) assert.match(queueModuleSource, snippet);
   assert.doesNotMatch(appSource, /queue\.selectionHelp/);
   assert.doesNotMatch(appSource, /recheckSelectedLayers|state\.recheck/);
   assert.doesNotMatch(appSource, /reanalyzeSelectedFiles|\$\("reanalyze-selected"\)\.addEventListener/);
