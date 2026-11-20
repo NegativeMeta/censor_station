@@ -2,6 +2,7 @@ import { state } from "./modules/store.js";
 import { clamp, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
 import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
 import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
+import { loadSettings, saveSettings } from "./modules/settings.js";
 
 const CLASS_OPTIONS = [
   { value: "vagina", labelKey: "class.vagina", asset: "/assets/icons/genital_icons/pussy_icon.png", visible: true, enabled: true },
@@ -239,6 +240,7 @@ function renderClassOptions() {
     button.classList.toggle("is-on", enabled);
     const option = CLASS_OPTIONS.find((candidate) => candidate.value === button.dataset.class);
     if (option) option.enabled = enabled;
+    persistSettings();
   }));
 }
 
@@ -1768,6 +1770,7 @@ function applyCensorMode(mode) {
   if (box) { box.mode = mode; if (state.global.enabled) stageGlobalApply(); else draw(); }
   renderLayers();
   syncControls();
+  persistSettings();
 }
 $("style-select").addEventListener("change", (event) => applyCensorMode(event.target.value));
 document.querySelectorAll("[data-style-button]").forEach((button) => button.addEventListener("click", () => applyCensorMode(button.dataset.styleButton)));
@@ -2755,11 +2758,85 @@ $("optimizer-save-all").addEventListener("click", async () => {
   } catch (error) { setOptimizerNotice(error.message, "error"); }
 });
 
+function collectSettings() {
+  const value = (id) => Number($(id).value);
+  return {
+    defaultMode: state.defaultMode,
+    global: {
+      enabled: Boolean($("global-enabled")?.checked),
+      mode: state.global.mode,
+      padding: state.global.padding,
+      pixelFrequency: state.global.pixelFrequency,
+      pixelShape: state.global.pixelShape,
+      pixelIrregularity: state.global.pixelIrregularity,
+      blurRadius: state.global.blurRadius,
+      blurPasses: state.global.blurPasses,
+      lineCount: state.global.lineCount,
+      lineThickness: state.global.lineThickness,
+      lineAngle: state.global.lineAngle,
+      glowRadius: state.global.glowRadius,
+      glowStrength: state.global.glowStrength,
+    },
+    brushSize: value("brush-size"),
+    padding: value("padding"),
+    threshold: value("threshold"),
+    maskThreshold: value("mask-threshold"),
+    maskInset: value("mask-inset"),
+    gifTargetSize: value("gif-target-size"),
+    classes: Object.fromEntries(CLASS_OPTIONS.map(({ value: key, enabled }) => [key, Boolean(enabled)])),
+    tracking: {
+      direction: $("tracking-direction").value,
+      method: $("tracking-method").value,
+      snap: $("tracking-snap").checked,
+    },
+    optimizer: {
+      format: $("optimizer-format").value,
+      quality: Number($("optimizer-quality").value),
+      lossless: $("optimizer-lossless").checked,
+    },
+  };
+}
+
+function persistSettings() {
+  return saveSettings(collectSettings());
+}
+
+function applyStoredSettings() {
+  const settings = loadSettings();
+  state.defaultMode = settings.defaultMode;
+  Object.assign(state.global, settings.global);
+  for (const option of CLASS_OPTIONS) {
+    if (typeof settings.classes[option.value] === "boolean") option.enabled = settings.classes[option.value];
+  }
+  const setValue = (id, value) => { const element = $(id); if (element) element.value = String(value); };
+  setValue("brush-size", settings.brushSize);
+  setValue("padding", settings.padding);
+  setValue("threshold", settings.threshold);
+  setValue("mask-threshold", settings.maskThreshold);
+  setValue("mask-inset", settings.maskInset);
+  setValue("gif-target-size", settings.gifTargetSize);
+  setValue("tracking-direction", settings.tracking.direction);
+  setValue("tracking-method", settings.tracking.method);
+  $("tracking-snap").checked = settings.tracking.snap;
+  setValue("optimizer-format", settings.optimizer.format);
+  setValue("optimizer-quality", settings.optimizer.quality);
+  $("optimizer-lossless").checked = settings.optimizer.lossless;
+  $("global-enabled").checked = settings.global.enabled;
+  $("threshold-value").textContent = `${settings.threshold}%`;
+  $("mask-threshold-value").textContent = `${settings.maskThreshold}%`;
+  $("mask-inset-value").textContent = `${settings.maskInset} px`;
+  renderGifTargetSize();
+  window.dispatchEvent(new CustomEvent("censor-global-state", { detail: settings.global.enabled }));
+}
+
 window.addEventListener("resize", () => { if (state.playback.active) return; if (currentFile()?.image) { fitCanvas(currentFile()); draw(); } });
 if (Number($("threshold").value) === 35) {
   $("threshold").value = "85";
   $("threshold-value").textContent = "85%";
 }
+applyStoredSettings();
 applyLanguage();
 syncControls();
+document.addEventListener("change", persistSettings);
+window.addEventListener("pagehide", persistSettings);
 window.__censorStationState = state;

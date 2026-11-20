@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 function Accordion({ id, title, titleKey, children, className = "" }) {
   const [open, setOpen] = useState(false);
@@ -23,6 +23,11 @@ function Accordion({ id, title, titleKey, children, className = "" }) {
 
 function GlobalApplyToggle() {
   const [on, setOn] = useState(false);
+  useEffect(() => {
+    const sync = (event) => setOn(Boolean(event.detail));
+    window.addEventListener("censor-global-state", sync);
+    return () => window.removeEventListener("censor-global-state", sync);
+  }, []);
   const toggle = () => {
     const next = !on;
     const checkbox = document.getElementById("global-enabled");
