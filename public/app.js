@@ -980,6 +980,7 @@ function stopPlayback({ restore = true } = {}) {
   clearTimeout(state.playback.timer);
   state.playback.timer = 0;
   const frames = state.playback.frames;
+  const pausedIndex = frames[state.playback.index] ? state.files.indexOf(frames[state.playback.index]) : -1;
   const savedIndex = state.playback.savedIndex;
   const savedSelected = state.playback.savedSelected;
   state.playback.frames = [];
@@ -988,7 +989,11 @@ function stopPlayback({ restore = true } = {}) {
   $("canvas-wrap").classList.remove("playing");
   updatePlayButton();
   refreshPlayAvailability();
-  if (restore && savedIndex >= 0 && state.files[savedIndex]) {
+  if (restore && pausedIndex >= 0) {
+    // The user stopped the preview: keep the frame that is on screen instead of
+    // jumping back to the frame where playback started.
+    showFile(pausedIndex);
+  } else if (restore && savedIndex >= 0 && state.files[savedIndex]) {
     showFile(savedIndex).then(() => {
       if (savedSelected >= 0 && currentFile()?.detections[savedSelected]) {
         state.selected = savedSelected;

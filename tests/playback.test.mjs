@@ -22,5 +22,6 @@ test("playback paints every frame with its own censorship layers", () => {
 test("playback uses each frame delay and can be stopped", () => {
   assert.match(appSource, /frame\.frameDelay/);
   assert.match(appSource, /function stopPlayback\(\{ restore = true \} = \{\}\)/);
-  assert.match(appSource, /showFile\(savedIndex\)/);
+  assert.match(appSource, /const pausedIndex = frames\[state\.playback\.index\]/);
+  assert.match(appSource, /showFile\(pausedIndex\)/);
 });
