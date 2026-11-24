@@ -798,3 +798,20 @@ input[type="range"] { width: 100%; accent-color: var(--neon-pink); margin: 0 0 1
 .tracking-dialog progress::-moz-progress-bar { background: repeating-linear-gradient(90deg, #ff4bd6 0 8px, #cc32c0 8px 10px); }
 @media (max-width: 1100px) { .optimizer-layout { grid-template-columns: 190px minmax(380px, 1fr); }.optimizer-settings { grid-column: 1 / -1; }.optimizer-toolbar { grid-template-columns: minmax(330px, 1fr) auto; }.optimizer-toolbar .toolbar-status-strip { display: none; } }
 @media (max-width: 760px) { .app-tabs { flex-basis: 40px; }.app-tab { min-width: 135px; height: 34px; padding-inline: 10px; font-size: 10px; }.optimizer-toolbar { display: block; padding: 8px; }.optimizer-toolbar .toolbar-actions { margin-top: 10px; }.optimizer-layout { display: flex; flex-direction: column; overflow: auto; }.optimizer-queue { flex: 0 0 190px; }.optimizer-preview { flex: 0 0 480px; min-height: 480px; }.optimizer-settings { flex: 0 0 auto; }.optimizer-preview-grid { min-height: 330px; }.optimizer-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Native output-folder hint for browsers without the File System Access API. */
+.compat-tooltip {
+  position: fixed;
+  z-index: 2000;
+  max-width: 280px;
+  padding: 8px 10px;
+  color: #ffe4ef;
+  background: rgba(26, 10, 25, .98);
+  border: 1px solid #c45b84;
+  box-shadow: 0 0 18px rgba(196, 91, 132, .45), inset 0 0 10px rgba(255, 91, 215, .08);
+  font: 900 10px/1.45 inherit;
+  letter-spacing: .045em;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
+}

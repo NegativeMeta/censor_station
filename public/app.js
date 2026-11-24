@@ -434,6 +434,80 @@ function selectedClasses() {
   return [...document.querySelectorAll("[data-class-toggle][aria-checked=\"true\"]")].map((button) => button.dataset.class);
 }
 
+const folderCompatibilityHints = [];
+
+function setupFolderCompatibilityHints() {
+  if (folderCompatibilityHints.length) return;
+  for (const [buttonId, tooltipId] of [["choose-output", "output-folder-hint"], ["optimizer-choose-output", "optimizer-output-folder-hint"]]) {
+    const button = $(buttonId);
+    if (!button) continue;
+    const tooltip = document.createElement("div");
+    tooltip.id = tooltipId;
+    tooltip.className = "compat-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    document.body.append(tooltip);
+    const hint = { button, tooltip, visible: false };
+    folderCompatibilityHints.push(hint);
+    const hide = () => {
+      hint.visible = false;
+      tooltip.hidden = true;
+    };
+    const show = (event) => {
+      if (button.dataset.outputUnsupported !== "true" || !button.getClientRects().length) return;
+      hint.visible = true;
+      tooltip.hidden = false;
+      tooltip.style.visibility = "hidden";
+      const buttonRect = button.getBoundingClientRect();
+      const width = tooltip.offsetWidth;
+      const height = tooltip.offsetHeight;
+      const above = buttonRect.top >= height + 12;
+      const left = Math.min(
+        Math.max(8, buttonRect.left + buttonRect.width / 2 - width / 2),
+        window.innerWidth - width - 8,
+      );
+      const top = above ? buttonRect.top - height - 8 : buttonRect.bottom + 8;
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${Math.max(8, top)}px`;
+      tooltip.style.visibility = "";
+      void event;
+    };
+    button.addEventListener("focus", () => show());
+    button.addEventListener("blur", hide);
+    document.addEventListener("pointermove", (event) => {
+      if (button.dataset.outputUnsupported !== "true") {
+        hide();
+        return;
+      }
+      const rect = button.getBoundingClientRect();
+      const inside = event.clientX >= rect.left && event.clientX <= rect.right
+        && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      if (inside) show(event);
+      else if (hint.visible) hide();
+    }, { passive: true });
+    button.addEventListener("click", hide);
+    document.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+  }
+}
+
+function syncFolderCompatibilityHints() {
+  setupFolderCompatibilityHints();
+  const unsupported = isWebMode() && typeof window.showDirectoryPicker !== "function";
+  const text = t("toolbar.outputUnsupported");
+  for (const { button, tooltip } of folderCompatibilityHints) {
+    button.dataset.outputUnsupported = String(unsupported);
+    button.title = unsupported ? text : t("toolbar.chooseOutput");
+    if (unsupported) {
+      button.setAttribute("aria-describedby", tooltip.id);
+      tooltip.textContent = text;
+    } else {
+      button.removeAttribute("aria-describedby");
+      tooltip.hidden = true;
+    }
+  }
+}
+
 function applyLanguage() {
   renderGifTargetSize();
   document.documentElement.lang = currentLanguage;
@@ -460,6 +534,7 @@ function applyLanguage() {
   renderOptimizerQueue();
   syncOptimizerControls();
   updateOptimizerStats();
+  syncFolderCompatibilityHints();
 }
 
 $("language-select").addEventListener("change", (event) => {
