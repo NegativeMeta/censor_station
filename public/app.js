@@ -1518,6 +1518,51 @@ function yieldTrackingStep() {
   });
 }
 
+function collectSupersededTrackingLayers(paths, source, item) {
+  const oldBatch = source.trackingId;
+  const origin = source.trackingOrigin ?? item.frameIndex;
+  const stale = [];
+  for (const path of paths) {
+    for (const target of path) {
+      for (const layer of target.detections || []) {
+        if (!layer.trackingId) continue;
+        if (layer.trackingId === oldBatch || layer.trackingOrigin === origin) stale.push({ target, layer });
+      }
+    }
+  }
+  return stale;
+}
+
+function removeSupersededTrackingLayers(staleLayers, batch) {
+  const targetsWithNewLayers = new Set(batch.added.map((entry) => entry.target));
+  for (const { target, layer } of staleLayers) {
+    if (!targetsWithNewLayers.has(target)) continue;
+    const index = target.detections.indexOf(layer);
+    if (index < 0) continue;
+    target.detections.splice(index, 1);
+    if (target.status === "edited" && !target.detections.length) target.status = "";
+  }
+}
+
+function normalizeTrackingRange(item, frames) {
+  let start = Number($("tracking-start").value) - 1;
+  let end = Number($("tracking-end").value) - 1;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+  // The previous pass advances the start field to the frame it reached. If the
+  // user edits one of those propagated layers and runs again, include the
+  // current frame again instead of rejecting the range.
+  if (start > item.frameIndex) {
+    start = item.frameIndex;
+    $("tracking-start").value = String(start + 1);
+  }
+  if (end < item.frameIndex) {
+    end = item.frameIndex;
+    $("tracking-end").value = String(end + 1);
+  }
+  if (start > end || start < frames[0].frameIndex || end > frames.at(-1).frameIndex) return null;
+  return { start, end };
+}
+
 async function propagateSelectedLayer() {
   const item = currentFile();
   const source = item?.detections[state.selected];
@@ -1528,11 +1573,9 @@ async function propagateSelectedLayer() {
     setNotice(t("tracking.empty"), "error"); return;
   }
   const frames = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === item.gifId).sort((a, b) => a.frameIndex - b.frameIndex);
-  const start = Number($("tracking-start").value) - 1;
-  const end = Number($("tracking-end").value) - 1;
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < frames[0].frameIndex || end > frames.at(-1).frameIndex || start > item.frameIndex || end < item.frameIndex) {
-    setNotice(t("tracking.range"), "error"); return;
-  }
+  const range = normalizeTrackingRange(item, frames);
+  if (!range) { setNotice(t("tracking.range"), "error"); return; }
+  const { start, end } = range;
   const method = $("tracking-method").value;
     const direction = $("tracking-direction").value;
     const snapDetections = $("tracking-snap")?.checked ?? true;
@@ -1541,6 +1584,7 @@ async function propagateSelectedLayer() {
   if (direction !== "forward") paths.push(frames.filter((frame) => frame.frameIndex < item.frameIndex && frame.frameIndex >= start).reverse());
   const total = paths.reduce((count, path) => count + path.length, 0);
   if (!total) { setNotice(t("tracking.range"), "error"); return; }
+  const staleLayers = collectSupersededTrackingLayers(paths, source, item);
   const batch = { id: crypto.randomUUID(), gifId: item.gifId, added: [], stopped: [] };
   const seed = structuredClone(source);
   state.tracking.active = true;
@@ -1636,6 +1680,7 @@ async function propagateSelectedLayer() {
     state.tracking.active = false;
     dialog.close();
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
+    removeSupersededTrackingLayers(staleLayers, batch);
     const message = failure || t(state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.stopped" : "tracking.done", {
       count: batch.added.length, frames: batch.stopped.map((frame) => frame.frameIndex + 1).join(", "),
     });
