@@ -1483,16 +1483,25 @@ function syncTrackingControls() {
   state.tracking.history = state.tracking.history.filter((batch) => state.files.some((file) => file.gifId === batch.gifId));
   const frames = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === item?.gifId);
   panel.hidden = !state.tracking.available || item?.kind !== "gif-frame" || frames.length < 2;
-  if (state.tracking.gifId !== item?.gifId) {
+  const gifChanged = state.tracking.gifId !== item?.gifId;
+  if (gifChanged) {
     state.tracking.gifId = item?.gifId;
-    $("tracking-start").value = String((frames[0]?.frameIndex ?? 0) + 1);
+    $("tracking-start").value = String((item?.frameIndex ?? frames[0]?.frameIndex ?? 0) + 1);
     $("tracking-end").value = String((frames.at(-1)?.frameIndex ?? 0) + 1);
     setUiSignal("trackingSummary", "");
   }
+  const frameKey = item?.kind === "gif-frame" ? `${item.gifId}:${item.frameIndex}` : "";
+  if (state.tracking.frameKey !== frameKey) {
+    state.tracking.frameKey = frameKey;
+    if (item?.kind === "gif-frame") $("tracking-start").value = String(item.frameIndex + 1);
+  }
   const max = (frames.at(-1)?.frameIndex ?? 0) + 1;
   $("tracking-start").max = $("tracking-end").max = String(max);
+  const range = readTrackingRange(frames);
+  const hasRangeLayers = Boolean(range && frames.some((frame) => frame.frameIndex >= range.start
+    && frame.frameIndex <= range.end && (frame.detections || []).some((layer) => layer.trackingId)));
   $("tracking-run").disabled = !item?.detections[state.selected] || state.tracking.active || state.analysis.active;
-  $("tracking-undo").disabled = state.tracking.active || !state.tracking.history.some((batch) => batch.gifId === item?.gifId);
+  $("tracking-undo").disabled = state.tracking.active || !hasRangeLayers;
 }
 
 function markTrackingFailed(target, batchId) {
@@ -1563,6 +1572,33 @@ function normalizeTrackingRange(item, frames) {
   return { start, end };
 }
 
+function readTrackingRange(frames) {
+  if (!frames.length) return null;
+  let start = Number($("tracking-start").value) - 1;
+  let end = Number($("tracking-end").value) - 1;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+  start = Math.max(start, frames[0].frameIndex);
+  end = Math.min(end, frames.at(-1).frameIndex);
+  if (start > end) return null;
+  return { start, end };
+}
+
+function removePropagatedLayersInRange(frames, range) {
+  let removed = 0;
+  for (const target of frames) {
+    if (target.frameIndex < range.start || target.frameIndex > range.end) continue;
+    const kept = [];
+    for (const layer of target.detections || []) {
+      if (layer.trackingId) removed += 1;
+      else kept.push(layer);
+    }
+    target.detections = kept;
+    if (target.trackingLost) delete target.trackingLost;
+    if (!kept.length && (target.status === "edited" || target.status === "pending")) target.status = "";
+  }
+  return removed;
+}
+
 async function propagateSelectedLayer() {
   const item = currentFile();
   const source = item?.detections[state.selected];
@@ -1602,7 +1638,6 @@ async function propagateSelectedLayer() {
   let failedFrame = null;
   let currentTarget = null;
   let stopped = false;
-  let lastReached = null;
   try {
     for (const path of paths) {
       let previous = item;
@@ -1642,7 +1677,6 @@ async function propagateSelectedLayer() {
           markTrackingFailed(target, batch.id);
           batch.stopped.push(target);
           failedFrame = target;
-          lastReached = target;
           stopped = true;
           break;
         }
@@ -1661,7 +1695,6 @@ async function propagateSelectedLayer() {
         if (target.status !== "approved" && target.status !== "rejected") target.status = "edited";
         batch.added.push({ target, layer: added });
         previous = target;
-        lastReached = target;
         currentTarget = null;
         // Yield even in fixed-position mode so cancel and progress can render.
         await yieldTrackingStep();
@@ -1674,7 +1707,6 @@ async function propagateSelectedLayer() {
       markTrackingFailed(currentTarget, batch.id);
       batch.stopped.push(currentTarget);
       failedFrame = currentTarget;
-      lastReached = currentTarget;
     }
   } finally {
     state.tracking.active = false;
@@ -1687,10 +1719,10 @@ async function propagateSelectedLayer() {
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
-    // The next tracking pass resumes from the frame this one reached.
-    if (!state.tracking.cancel && lastReached) {
-      const maxStart = Number($("tracking-start").max) || lastReached.frameIndex + 1;
-      $("tracking-start").value = String(Math.min(lastReached.frameIndex + 1, maxStart));
+    // Keep the range anchored at the frame the user is editing. The next pass
+    // can start from here again when the mask is adjusted.
+    if (!state.tracking.cancel && item.kind === "gif-frame") {
+      $("tracking-start").value = String(item.frameIndex + 1);
     }
     // If tracking could not continue, focus that frame so the user can restart there.
     const failedIndex = failedFrame ? state.files.indexOf(failedFrame) : -1;
@@ -1699,22 +1731,28 @@ async function propagateSelectedLayer() {
 }
 
 function undoPropagation() {
-  const gifId = currentFile()?.gifId;
-  const index = state.tracking.history.findLastIndex((batch) => batch.gifId === gifId);
-  if (index < 0 || state.tracking.active) return;
-  const [batch] = state.tracking.history.splice(index, 1);
-  for (const { target, layer } of batch.added) {
-    const index = target.detections.indexOf(layer);
-    if (index >= 0) { target.detections.splice(index, 1); if (target.status === "edited") target.status = ""; }
+  const item = currentFile();
+  if (state.tracking.active || item?.kind !== "gif-frame") return;
+  const frames = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === item.gifId);
+  const range = readTrackingRange(frames);
+  if (!range) { setNotice(t("tracking.range"), "error"); return; }
+  const removed = removePropagatedLayersInRange(frames, range);
+  for (const batch of state.tracking.history) {
+    if (batch.gifId !== item.gifId) continue;
+    batch.added = batch.added.filter(({ target, layer }) => target.detections.includes(layer));
+    batch.stopped = batch.stopped.filter((target) => target.trackingLost === batch.id);
   }
-  for (const target of batch.stopped) if (target.trackingLost === batch.id) { delete target.trackingLost; if (target.status === "pending") target.status = ""; }
-  state.selected = Math.min(state.selected, (currentFile()?.detections.length || 0) - 1);
-  setUiSignal("trackingSummary", t("tracking.undone"));
+  state.tracking.history = state.tracking.history.filter((batch) => batch.gifId !== item.gifId
+    || batch.added.length || batch.stopped.length);
+  const current = currentFile();
+  state.selected = current?.detections.length ? Math.min(state.selected, current.detections.length - 1) : -1;
+  setUiSignal("trackingSummary", t("tracking.undone", { count: removed }));
   renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
 }
 
 $("tracking-run")?.addEventListener("click", () => propagateSelectedLayer().catch((error) => setNotice(t("tracking.error", { message: error.message }), "error")));
 $("tracking-undo")?.addEventListener("click", undoPropagation);
+for (const id of ["tracking-start", "tracking-end"]) $(id)?.addEventListener("input", syncTrackingControls);
 function cancelTracking() { state.tracking.cancel = true; $("tracking-cancel").disabled = true; }
 $("tracking-cancel")?.addEventListener("click", cancelTracking);
 $("tracking-dialog")?.addEventListener("cancel", (event) => { event.preventDefault(); cancelTracking(); });

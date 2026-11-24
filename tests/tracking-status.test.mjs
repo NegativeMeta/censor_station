@@ -14,7 +14,7 @@ test("tracking marks applied frames edited and stopped frames pending", () => {
   assert.match(appSource, /target\.status = "pending"/);
   assert.match(appSource, /target\.status = "edited"/);
   assert.match(appSource, /showFile\(failedIndex\)/);
-  assert.match(appSource, /\$\("tracking-start"\)\.value = String\(Math\.min\(lastReached\.frameIndex \+ 1/);
+  assert.match(appSource, /\$\("tracking-start"\)\.value = String\(item\.frameIndex \+ 1\)/);
 });
 
 test("failed tracking frames render a red pending status", () => {

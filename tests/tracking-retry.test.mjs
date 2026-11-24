@@ -50,3 +50,19 @@ test("re-propagation replaces only the previous tracked layer, keeping newer edi
   assert.deepEqual(target.detections.map((layer) => layer.id), ["other", "new"]);
   assert.equal(target.status, "edited");
 });
+
+test("undo propagation removes generated layers only inside the selected range", () => {
+  const context = trackingContext();
+  const frames = [
+    { frameIndex: 0, detections: [{ id: "seed" }], status: "edited" },
+    { frameIndex: 1, detections: [{ id: "tracked-1", trackingId: "b" }], status: "edited" },
+    { frameIndex: 2, detections: [{ id: "tracked-2", trackingId: "b" }, { id: "manual-2" }], status: "edited", trackingLost: "b" },
+    { frameIndex: 3, detections: [{ id: "tracked-3", trackingId: "b" }], status: "edited" },
+  ];
+  const removed = context.removePropagatedLayersInRange(frames, { start: 1, end: 2 });
+  assert.equal(removed, 2);
+  assert.equal(frames[1].detections.length, 0);
+  assert.equal(frames[2].detections.map((layer) => layer.id).join(","), "manual-2");
+  assert.equal(frames[3].detections.length, 1);
+  assert.equal(frames[2].trackingLost, undefined);
+});
