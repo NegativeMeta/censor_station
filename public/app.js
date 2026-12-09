@@ -2471,18 +2471,21 @@ async function detectAll() {
 async function fetchDetections(image, { threshold, maskThreshold, classes } = {}) {
   const blob = await new Promise((resolve) => canvasToBlob(image, resolve));
   const dataUrl = await blobToDataUrl(blob);
+  const detailed = Boolean($("detailed-detection")?.checked);
   let result;
   const webDetector = window.__censorStationWebDetector;
   if (webDetector?.isAvailable()) {
     try {
-      result = { ok: true, detections: (await webDetector.detect(image, { threshold, classes, maskThreshold })).detections };
+      const output = await webDetector.detect(image, { threshold, classes, maskThreshold, detailed, diagnostics: detailed });
+      if (detailed && output.topScores?.length) console.info(`[CensorStation] ${output.tiles} tiles · puntuaciones crudas más altas:`, output.topScores);
+      result = { ok: true, detections: output.detections };
     } catch (webError) {
       console.warn("Browser detector unavailable; falling back to the local server.", webError);
     }
   }
   if (!result) {
     if (isWebMode()) throw new Error("El detector del navegador no pudo cargar el modelo ONNX. Revisa la conexión o el modelo configurado.");
-    const response = await fetch(apiUrl("/api/detect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes }) });
+    const response = await fetch(apiUrl("/api/detect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes, detailed }) });
     result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.message || result.hint || "Detector no disponible.");
   }
@@ -2906,6 +2909,7 @@ function collectSettings() {
     maskThreshold: value("mask-threshold"),
     maskInset: value("mask-inset"),
     gifTargetSize: value("gif-target-size"),
+    detailedDetection: Boolean($("detailed-detection")?.checked),
     classes: Object.fromEntries(CLASS_OPTIONS.map(({ value: key, enabled }) => [key, Boolean(enabled)])),
     tracking: {
       direction: $("tracking-direction").value,
@@ -2939,6 +2943,7 @@ function applyStoredSettings() {
   setValue("mask-threshold", settings.maskThreshold);
   setValue("mask-inset", settings.maskInset);
   setValue("gif-target-size", settings.gifTargetSize);
+  if ($("detailed-detection")) $("detailed-detection").checked = settings.detailedDetection;
   setValue("tracking-direction", settings.tracking.direction);
   setValue("tracking-method", settings.tracking.method);
   $("tracking-snap").checked = settings.tracking.snap;

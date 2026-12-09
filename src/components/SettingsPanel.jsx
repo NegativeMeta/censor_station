@@ -78,6 +78,8 @@ export function SettingsPanel() {
         <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">{thresholdValue.value}</output></div>
         <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
         <p className="help" data-i18n="controls.thresholdHelp">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</p>
+        <label className="global-toggle"><input id="detailed-detection" type="checkbox" /><span className="field-label" data-i18n="controls.detailed">Análisis detallado (más lento)</span></label>
+        <p className="help" data-i18n="controls.detailedHelp">Divide la imagen en mosaicos para detectar zonas pequeñas o semitapadas. Tarda más y consume más GPU.</p>
         <div hidden>
           <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
           <input id="mask-threshold" type="range" min="45" max="90" value={sliderNumber(maskThresholdValue, 90)} />

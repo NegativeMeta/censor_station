@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import contextlib
+import math
 import sys
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from .config import detector_image_size, model_path
+
+TILE_TARGET_SIDE = 900
+TILE_OVERLAP = 0.25
+MAX_TILES = 9
+NMS_IOU = 0.55
 
 
 def normalize(value: object) -> str:
@@ -30,13 +38,62 @@ def names_for(result: Any) -> dict[int, str]:
     return names if isinstance(names, dict) else {index: name for index, name in enumerate(names)}
 
 
-def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
-    image_path = request["imagePath"]
-    threshold = max(0.01, min(0.99, float(request.get("threshold", 0.5))))
-    requested_classes = {normalize(value) for value in request.get("classes", []) if normalize(value)}
-    with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
-        predictions = model.predict(source=image_path, conf=threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+def plan_tiles(width: int, height: int, target: int = TILE_TARGET_SIDE, overlap: float = TILE_OVERLAP, max_tiles: int = MAX_TILES) -> list[dict[str, int]]:
+    """Overlapping tiles so small, partly hidden regions reach the model upscaled."""
+    columns = max(1, math.ceil(width / target))
+    rows = max(1, math.ceil(height / target))
+    while columns * rows > max_tiles:
+        if columns >= rows and columns > 1:
+            columns -= 1
+        elif rows > 1:
+            rows -= 1
+        else:
+            break
+    tile_width = width / columns
+    tile_height = height / rows
+    overlap_x = tile_width * overlap
+    overlap_y = tile_height * overlap
+    tiles: list[dict[str, int]] = []
+    for row in range(rows):
+        for column in range(columns):
+            x = max(0, math.floor(column * tile_width - (overlap_x / 2 if column else 0)))
+            y = max(0, math.floor(row * tile_height - (overlap_y / 2 if row else 0)))
+            right = min(width, math.ceil((column + 1) * tile_width + (overlap_x / 2 if column < columns - 1 else 0)))
+            bottom = min(height, math.ceil((row + 1) * tile_height + (overlap_y / 2 if row < rows - 1 else 0)))
+            tiles.append({"x": x, "y": y, "w": max(1, right - x), "h": max(1, bottom - y)})
+    return tiles
 
+
+def _intersection_area(first: list[float], second: list[float]) -> float:
+    left = max(first[0], second[0])
+    top = max(first[1], second[1])
+    right = min(first[0] + first[2], second[0] + second[2])
+    bottom = min(first[1] + first[3], second[1] + second[3])
+    return max(0.0, right - left) * max(0.0, bottom - top)
+
+
+def _non_max_suppress(detections: list[dict[str, object]], iou_threshold: float = NMS_IOU) -> list[dict[str, object]]:
+    """Drop duplicates coming from overlapping tiles, keeping the best score."""
+    kept: list[dict[str, object]] = []
+    for detection in sorted(detections, key=lambda entry: float(entry["score"]), reverse=True):
+        box = detection["box"]
+        duplicate = False
+        for other in kept:
+            if other["class"] != detection["class"]:
+                continue
+            other_box = other["box"]
+            intersection = _intersection_area(box, other_box)
+            union = box[2] * box[3] + other_box[2] * other_box[3] - intersection
+            smaller = min(box[2] * box[3], other_box[2] * other_box[3])
+            if (union > 0 and intersection / union >= iou_threshold) or (smaller > 0 and intersection / smaller >= 0.8):
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(detection)
+    return kept
+
+
+def _collect(predictions: list[Any], requested_classes: set[str], offset_x: int = 0, offset_y: int = 0) -> list[dict[str, object]]:
     detections: list[dict[str, object]] = []
     for result in predictions:
         if result.boxes is None or result.masks is None:
@@ -51,7 +108,41 @@ def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
             if (requested_classes and normalize(class_name) not in requested_classes) or index >= len(polygons):
                 continue
             x1, y1, x2, y2 = box
-            polygon = [[max(0, int(round(point[0]))), max(0, int(round(point[1])))] for point in polygons[index].tolist()]
+            polygon = [[max(0, int(round(point[0]))) + offset_x, max(0, int(round(point[1]))) + offset_y] for point in polygons[index].tolist()]
             if len(polygon) >= 3:
-                detections.append({"class": class_name, "score": float(score), "box": [max(0, int(round(x1))), max(0, int(round(y1))), max(1, int(round(x2 - x1))), max(1, int(round(y2 - y1)))], "polygon": polygon})
+                detections.append({
+                    "class": class_name,
+                    "score": float(score),
+                    "box": [max(0, int(round(x1))) + offset_x, max(0, int(round(y1))) + offset_y, max(1, int(round(x2 - x1))), max(1, int(round(y2 - y1)))],
+                    "polygon": polygon,
+                })
     return detections
+
+
+def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
+    image_path = request["imagePath"]
+    threshold = max(0.01, min(0.99, float(request.get("threshold", 0.5))))
+    requested_classes = {normalize(value) for value in request.get("classes", []) if normalize(value)}
+    detailed = bool(request.get("detailed"))
+    if not detailed:
+        with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
+            predictions = model.predict(source=image_path, conf=threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+        return _collect(predictions, requested_classes)
+
+    from PIL import Image
+
+    detections: list[dict[str, object]] = []
+    with Image.open(image_path) as image:
+        width, height = image.size
+        for tile in plan_tiles(width, height):
+            crop = image.crop((tile["x"], tile["y"], tile["x"] + tile["w"], tile["y"] + tile["h"]))
+            handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+            handle.close()
+            try:
+                crop.save(handle.name)
+                with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
+                    predictions = model.predict(source=handle.name, conf=threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+                detections.extend(_collect(predictions, requested_classes, tile["x"], tile["y"]))
+            finally:
+                Path(handle.name).unlink(missing_ok=True)
+    return _non_max_suppress(detections)

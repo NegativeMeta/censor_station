@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { nonMaxSuppress, planTiles } from "../src/webDetector.js";
+
+test("planTiles splits large images into overlapping tiles", () => {
+  const tiles = planTiles(1280, 1280);
+  assert.equal(tiles.length, 4);
+  for (const tile of tiles) assert.ok(tile.w >= 640 && tile.h >= 640);
+  // Neighbouring tiles overlap so an object on a seam is still fully inside one.
+  assert.ok(tiles[0].x + tiles[0].w > tiles[1].x);
+  assert.ok(tiles[0].y + tiles[0].h > tiles[2].y);
+  // Every tile stays inside the image.
+  for (const tile of tiles) {
+    assert.ok(tile.x >= 0 && tile.y >= 0);
+    assert.ok(tile.x + tile.w <= 1280 && tile.y + tile.h <= 1280);
+  }
+});
+
+test("planTiles keeps a single tile for small images", () => {
+  assert.deepEqual(planTiles(320, 240).map((tile) => [tile.x, tile.y, tile.w, tile.h]), [[0, 0, 320, 240]]);
+});
+
+test("planTiles caps the tile count", () => {
+  assert.ok(planTiles(8000, 8000).length <= 9);
+});
+
+test("nonMaxSuppress merges duplicates across tiles and keeps other classes", () => {
+  const kept = nonMaxSuppress([
+    { class: "vagina", score: 0.9, box: [0, 0, 10, 10] },
+    { class: "vagina", score: 0.8, box: [1, 1, 10, 10] },
+    { class: "vagina", score: 0.7, box: [200, 200, 10, 10] },
+    { class: "anus", score: 0.6, box: [0, 0, 10, 10] },
+  ]);
+  assert.deepEqual(kept.map((detection) => `${detection.class}:${detection.score}`), ["vagina:0.9", "vagina:0.7", "anus:0.6"]);
+});
+
+test("nonMaxSuppress also drops a box contained in a bigger one", () => {
+  const kept = nonMaxSuppress([
+    { class: "penis", score: 0.5, box: [0, 0, 100, 100] },
+    { class: "penis", score: 0.4, box: [10, 10, 20, 20] },
+  ]);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].score, 0.5);
+});

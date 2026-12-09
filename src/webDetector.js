@@ -3,6 +3,10 @@ const MASK_SIZE = 320;
 const MASK_CHANNELS = 32;
 const MASK_CONTEXT_CELLS = 2;
 const OUTPUT_ROW_SIZE = 6 + MASK_CHANNELS;
+const TILE_TARGET_SIDE = 900;
+const TILE_OVERLAP = 0.25;
+const MAX_TILES = 9;
+const NMS_IOU = 0.55;
 const DEFAULT_MODEL_URL = "https://huggingface.co/negativemeta/censor-station-web-model/resolve/main/nsfw-anime-xl-x1280.onnx";
 const CLASS_NAMES = ["anus", "nipple", "penis", "vagina", "female face", "male face", "pubic hair"];
 
@@ -24,17 +28,77 @@ function sigmoid(value) {
 
 function modelPointToImage(x, y, meta) {
   return [
-    clamp((x - meta.padX) / meta.scaleX, 0, meta.width),
-    clamp((y - meta.padY) / meta.scaleY, 0, meta.height),
+    clamp((x - meta.padX) / meta.scaleX + (meta.offsetX || 0), 0, meta.width),
+    clamp((y - meta.padY) / meta.scaleY + (meta.offsetY || 0), 0, meta.height),
   ];
 }
 
-function preprocess(image) {
+/** Split the image into overlapping tiles so small regions get full model resolution. */
+export function planTiles(width, height, targetSide = TILE_TARGET_SIDE, overlap = TILE_OVERLAP, maxTiles = MAX_TILES) {
+  const count = (size) => Math.max(1, Math.ceil(size / targetSide));
+  let columns = count(width);
+  let rows = count(height);
+  while (columns * rows > maxTiles) {
+    if (columns >= rows && columns > 1) columns -= 1;
+    else if (rows > 1) rows -= 1;
+    else break;
+  }
+  const tileWidth = width / columns;
+  const tileHeight = height / rows;
+  const overlapX = tileWidth * overlap;
+  const overlapY = tileHeight * overlap;
+  const tiles = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const x = Math.max(0, Math.floor(column * tileWidth - (column ? overlapX / 2 : 0)));
+      const y = Math.max(0, Math.floor(row * tileHeight - (row ? overlapY / 2 : 0)));
+      const right = Math.min(width, Math.ceil((column + 1) * tileWidth + (column < columns - 1 ? overlapX / 2 : 0)));
+      const bottom = Math.min(height, Math.ceil((row + 1) * tileHeight + (row < rows - 1 ? overlapY / 2 : 0)));
+      tiles.push({ x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) });
+    }
+  }
+  return tiles;
+}
+
+function intersectionArea(first, second) {
+  const left = Math.max(first[0], second[0]);
+  const top = Math.max(first[1], second[1]);
+  const right = Math.min(first[0] + first[2], second[0] + second[2]);
+  const bottom = Math.min(first[1] + first[3], second[1] + second[3]);
+  return Math.max(0, right - left) * Math.max(0, bottom - top);
+}
+
+function intersectionOverUnion(first, second) {
+  const intersection = intersectionArea(first, second);
+  const union = first[2] * first[3] + second[2] * second[3] - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+function intersectionOverSmaller(first, second) {
+  const intersection = intersectionArea(first, second);
+  const smaller = Math.min(first[2] * first[3], second[2] * second[3]);
+  return smaller > 0 ? intersection / smaller : 0;
+}
+
+/** Drop duplicate boxes coming from overlapping tiles, keeping the best score. */
+export function nonMaxSuppress(detections, iouThreshold = NMS_IOU) {
+  const kept = [];
+  for (const detection of [...detections].sort((first, second) => second.score - first.score)) {
+    const duplicate = kept.some((other) => other.class === detection.class
+      && (intersectionOverUnion(other.box, detection.box) >= iouThreshold
+        || intersectionOverSmaller(other.box, detection.box) >= 0.8));
+    if (!duplicate) kept.push(detection);
+  }
+  return kept;
+}
+
+function preprocess(image, region = null) {
   const width = image.naturalWidth || image.width;
   const height = image.naturalHeight || image.height;
-  const scale = Math.min(MODEL_INPUT_SIZE / width, MODEL_INPUT_SIZE / height);
-  const drawWidth = Math.max(1, Math.round(width * scale));
-  const drawHeight = Math.max(1, Math.round(height * scale));
+  const source = region || { x: 0, y: 0, w: width, h: height };
+  const scale = Math.min(MODEL_INPUT_SIZE / source.w, MODEL_INPUT_SIZE / source.h);
+  const drawWidth = Math.max(1, Math.round(source.w * scale));
+  const drawHeight = Math.max(1, Math.round(source.h * scale));
   const padX = (MODEL_INPUT_SIZE - drawWidth) / 2;
   const padY = (MODEL_INPUT_SIZE - drawHeight) / 2;
   const canvas = document.createElement("canvas");
@@ -44,7 +108,7 @@ function preprocess(image) {
   context.fillStyle = "rgb(114, 114, 114)";
   context.fillRect(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE);
   context.imageSmoothingEnabled = true;
-  context.drawImage(image, 0, 0, width, height, padX, padY, drawWidth, drawHeight);
+  context.drawImage(image, source.x, source.y, source.w, source.h, padX, padY, drawWidth, drawHeight);
   const pixels = context.getImageData(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE).data;
   const plane = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
   const data = new Float32Array(plane * 3);
@@ -54,7 +118,12 @@ function preprocess(image) {
     data[plane + index] = pixels[pixel + 1] / 255;
     data[plane * 2 + index] = pixels[pixel + 2] / 255;
   }
-  return { data, width, height, scale: drawWidth / width, scaleX: drawWidth / width, scaleY: drawHeight / height, padX, padY };
+  return {
+    data, width, height,
+    scale: drawWidth / source.w,
+    scaleX: drawWidth / source.w, scaleY: drawHeight / source.h,
+    padX, padY, offsetX: source.x, offsetY: source.y,
+  };
 }
 
 function addSegment(adjacency, first, second) {
@@ -239,6 +308,24 @@ function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.5
   return detections;
 }
 
+/** Highest raw scores before thresholding, mapped back to image coordinates. */
+function collectTopScores(outputs, meta, limit = 5) {
+  const rows = outputs.output0?.data || outputs[0]?.data;
+  if (!rows) return [];
+  const entries = [];
+  for (let row = 0; row < rows.length / OUTPUT_ROW_SIZE; row++) {
+    const offset = row * OUTPUT_ROW_SIZE;
+    const score = Number(rows[offset + 4]);
+    if (!Number.isFinite(score)) continue;
+    const classId = Math.round(rows[offset + 5]);
+    const centerX = (rows[offset] + rows[offset + 2]) / 2;
+    const centerY = (rows[offset + 1] + rows[offset + 3]) / 2;
+    const [x, y] = modelPointToImage(centerX, centerY, meta);
+    entries.push({ class: CLASS_NAMES[classId] || `class-${classId}`, score: Number(score.toFixed(4)), x: Math.round(x), y: Math.round(y) });
+  }
+  return entries.sort((first, second) => second.score - first.score).slice(0, limit);
+}
+
 export function createWebDetector() {
   let sessionPromise;
   let runtime = "unavailable";
@@ -289,12 +376,26 @@ export function createWebDetector() {
     unload() {
       return unloadSession();
     },
-    async detect(image, { threshold = 0.85, classes = [], maskThreshold = 0.58 } = {}) {
+    async detect(image, { threshold = 0.85, classes = [], maskThreshold = 0.58, detailed = false, diagnostics = false } = {}) {
       const { ort, session } = await loadSession();
-      const meta = preprocess(image);
-      const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
-      const outputs = await session.run({ [session.inputNames[0]]: input });
-      return { runtime, detections: decodeDetections(outputs, meta, threshold, classes, clamp(maskThreshold, 0.45, 0.9)) };
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      const regions = detailed ? planTiles(width, height) : [{ x: 0, y: 0, w: width, h: height }];
+      const detections = [];
+      const topScores = [];
+      for (const region of regions) {
+        const meta = preprocess(image, region);
+        const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+        const outputs = await session.run({ [session.inputNames[0]]: input });
+        detections.push(...decodeDetections(outputs, meta, threshold, classes, clamp(maskThreshold, 0.45, 0.9)));
+        if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
+      }
+      return {
+        runtime,
+        tiles: regions.length,
+        detections: nonMaxSuppress(detections),
+        topScores: topScores.sort((first, second) => second.score - first.score).slice(0, 8),
+      };
     },
   };
 }
