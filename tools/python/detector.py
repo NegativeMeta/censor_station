@@ -87,7 +87,10 @@ def _non_max_suppress(detections: list[dict[str, object]], iou_threshold: float 
             intersection = _intersection_area(box, other_box)
             union = box[2] * box[3] + other_box[2] * other_box[3] - intersection
             smaller = min(box[2] * box[3], other_box[2] * other_box[3])
-            if (union > 0 and intersection / union >= iou_threshold) or (smaller > 0 and intersection / smaller >= 0.8):
+            larger = max(box[2] * box[3], other_box[2] * other_box[3])
+            # Containment only means "same object" when both boxes are comparable:
+            # a small box inside a big one may be a different, partly hidden part.
+            if (union > 0 and intersection / union >= iou_threshold) or (smaller > 0 and intersection / smaller >= 0.8 and smaller >= larger * 0.4):
                 duplicate = True
                 break
         if not duplicate:
@@ -110,14 +113,22 @@ def _collect(predictions: list[Any], requested_classes: set[str], offset_x: int 
             if (requested_classes and normalize(class_name) not in requested_classes) or index >= len(polygons):
                 continue
             x1, y1, x2, y2 = box
+            left = max(0, int(round(x1))) + offset_x
+            top = max(0, int(round(y1))) + offset_y
+            width = max(1, int(round(x2 - x1)))
+            height = max(1, int(round(y2 - y1)))
             polygon = [[max(0, int(round(point[0]))) + offset_x, max(0, int(round(point[1]))) + offset_y] for point in polygons[index].tolist()]
-            if len(polygon) >= 3:
-                detections.append({
-                    "class": class_name,
-                    "score": float(score),
-                    "box": [max(0, int(round(x1))) + offset_x, max(0, int(round(y1))) + offset_y, max(1, int(round(x2 - x1))), max(1, int(round(y2 - y1)))],
-                    "polygon": polygon,
-                })
+            # A weak mask (e.g. a half-hidden part) must never leave the region uncensored.
+            fallback = len(polygon) < 3
+            if fallback:
+                polygon = [[left, top], [left + width, top], [left + width, top + height], [left, top + height]]
+            detections.append({
+                "class": class_name,
+                "score": float(score),
+                "box": [left, top, width, height],
+                "polygon": polygon,
+                "maskFallback": fallback,
+            })
     return detections
 
 

@@ -34,13 +34,21 @@ test("nonMaxSuppress merges duplicates across tiles and keeps other classes", ()
   assert.deepEqual(kept.map((detection) => `${detection.class}:${detection.score}`), ["vagina:0.9", "vagina:0.7", "anus:0.6"]);
 });
 
-test("nonMaxSuppress also drops a box contained in a bigger one", () => {
+test("nonMaxSuppress also drops a box contained in a similar-size box", () => {
   const kept = nonMaxSuppress([
     { class: "penis", score: 0.5, box: [0, 0, 100, 100] },
-    { class: "penis", score: 0.4, box: [10, 10, 20, 20] },
+    { class: "penis", score: 0.4, box: [10, 10, 80, 80] },
   ]);
   assert.equal(kept.length, 1);
   assert.equal(kept[0].score, 0.5);
+});
+
+test("nonMaxSuppress keeps a small distinct part inside a much bigger box", () => {
+  const kept = nonMaxSuppress([
+    { class: "penis", score: 0.9, box: [0, 0, 200, 200] },
+    { class: "penis", score: 0.3, box: [80, 80, 40, 40] },
+  ]);
+  assert.equal(kept.length, 2);
 });
 
 test("planRefineRegions zooms around detections and stays inside the image", () => {

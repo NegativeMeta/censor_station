@@ -88,7 +88,10 @@ export function nonMaxSuppress(detections, iouThreshold = NMS_IOU) {
   for (const detection of [...detections].sort((first, second) => second.score - first.score)) {
     const duplicate = kept.some((other) => other.class === detection.class
       && (intersectionOverUnion(other.box, detection.box) >= iouThreshold
-        || intersectionOverSmaller(other.box, detection.box) >= 0.8));
+        // Containment only means "same object" when both boxes are comparable:
+        // a small box inside a big one may be a different, partly hidden part.
+        || (intersectionOverSmaller(other.box, detection.box) >= 0.8
+          && Math.min(other.box[2] * other.box[3], detection.box[2] * detection.box[3]) >= Math.max(other.box[2] * other.box[3], detection.box[2] * detection.box[3]) * 0.4)));
     if (!duplicate) kept.push(detection);
   }
   return kept;
@@ -318,6 +321,11 @@ function decodePolygon(proto, coefficients, box, meta, maskThreshold = 0.58) {
   return contour.map(([x, y]) => modelPointToImage(x * stride, y * stride, meta));
 }
 
+function rectanglePolygon(box) {
+  const [x, y, width, height] = box;
+  return [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+}
+
 function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.58) {
   const rows = outputs.output0?.data || outputs[0]?.data;
   const proto = outputs.output1?.data || outputs[1]?.data;
@@ -341,7 +349,8 @@ function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.5
     const box = [x, y, Math.max(1, right - x), Math.max(1, bottom - y)];
     const coefficients = rows.slice(offset + 6, offset + OUTPUT_ROW_SIZE);
     const polygon = decodePolygon(proto, coefficients, rawBox, meta, maskThreshold);
-    detections.push({ class: className, score, box, polygon });
+    // A weak mask (e.g. a half-hidden part) must never leave the region uncensored.
+    detections.push({ class: className, score, box, polygon: polygon.length >= 3 ? polygon : rectanglePolygon(box), maskFallback: polygon.length < 3 });
   }
   return detections;
 }
@@ -448,6 +457,7 @@ export function createWebDetector() {
         tiles: regions.length,
         refined,
         detections: merged,
+        report: diagnostics ? merged.map((detection) => ({ class: detection.class, score: Number(detection.score.toFixed(3)), points: detection.polygon.length, fallback: Boolean(detection.maskFallback) })) : [],
         topScores: topScores.sort((first, second) => second.score - first.score).slice(0, 8),
       };
     },
