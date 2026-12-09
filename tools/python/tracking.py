@@ -45,6 +45,7 @@ CONFIDENCE_GATE = 0.45     # accumulated confidence required to keep tracking
 NCC_GATE = 0.5             # minimum masked correlation for a usable frame
 MASK_RATIO_MIN = 0.35      # reject candidates that collapse the mask
 IDENTITY_PRIOR = 0.02      # small preference for not moving when tied
+FRAME_CHANGE_GATE = 0.70   # 1 - global NCC; above this the scene was replaced
 FLAT_STD = 6.0             # below this the colour term carries no information
 APPEARANCE_SIDE = 128      # template budget in working pixels
 APPEARANCE_MARGIN = 0.25   # context ring added around the layer box
@@ -559,6 +560,17 @@ def appearance_matrix(previous: "Frame", following: "Frame", layer, center=None)
     return matrix, float(value)
 
 
+def frame_change(previous: "Frame", following: "Frame") -> float:
+    """How much of the frame survived: 0 means identical, 1 means nothing matches.
+
+    A hard cut scores near 1 because no candidate can explain it; a normal frame
+    of animation stays low even when the subject moves fast.
+    """
+    whole = np.ones(previous.small.shape, bool)
+    correlation = normalized_correlation(previous.small, following.small, whole)
+    return 1.0 - max(0.0, correlation)
+
+
 def track(request):
     previous = Frame(request["previousPath"])
     following = Frame(request["followingPath"])
@@ -576,6 +588,12 @@ def track(request):
     mask_small = cv2.resize(mask_full, (previous.small.shape[1], previous.small.shape[0]),
                             interpolation=cv2.INTER_NEAREST)
     baseline = identity_correlation(previous, following, mask_small)
+
+    # Phase 0: a replaced scene cannot be tracked, and pretending otherwise is
+    # what leaves a mask parked on the wrong part of a different shot.
+    change = frame_change(previous, following)
+    if change >= FRAME_CHANGE_GATE:
+        return {"tracked": False, "reason": "scene-change", "frameChange": round(change, 3)}
 
     # Phase 1 (cheap, sequential): the base fields. Every dense residual is
     # measured from one of these, so they must exist before the flows run.
@@ -678,14 +696,16 @@ def track(request):
             best = (score, correlation, name, source, field_full)
 
     if best is None:
-        return {"tracked": False, "reason": "photometric", "score": 0.0}
+        return {"tracked": False, "reason": "photometric", "score": 0.0,
+                "frameChange": round(change, 3)}
 
     score, correlation, name, source, field = best
     prior_confidence = float(request.get("confidence", 1.0) or 1.0)
     confidence = 0.7 * max(0.0, min(1.0, prior_confidence)) + 0.3 * max(0.0, correlation)
     if correlation < NCC_GATE or confidence < CONFIDENCE_GATE:
-        return {"tracked": False, "reason": "photometric", "score": round(score, 3),
-                "correlation": round(correlation, 3), "mode": name}
+        return {"tracked": False, "reason": "low-confidence", "score": round(score, 3),
+                "correlation": round(correlation, 3), "mode": name,
+                "frameChange": round(change, 3)}
 
     # Always deform the layer the winning candidate was measured from, so an
     # anchor win resets accumulated drift instead of compounding it.
@@ -714,6 +734,7 @@ def track(request):
         "score": round(score, 4),
         "correlation": round(correlation, 4),
         "mode": name,
+        "frameChange": round(change, 3),
     }
 
 

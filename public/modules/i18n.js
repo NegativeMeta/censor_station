@@ -236,3 +236,21 @@ for (const [language, label] of Object.entries(TRACKING_SNAP_LABELS)) {
   TRANSLATIONS[language]["tracking.snapDetections"] = label;
 }
 
+// Stop messages: tracking halts instead of dragging a mask that no longer fits,
+// and the user is asked to repaint the mask on that frame.
+const TRACKING_STOP_COPY = {
+  en: ["Added {count} layers. Tracking stopped at frame {frame}: {reason}. Paint the mask again on that frame and propagate from there.",
+    "the scene changed", "not enough confidence"],
+  es: ["{count} capas añadidas. Seguimiento detenido en el frame {frame}: {reason}. Repinta la máscara en ese frame y vuelve a propagar desde ahí.",
+    "la escena cambió", "no hay confianza suficiente"],
+  ja: ["{count}レイヤー追加。フレーム {frame} で追跡を停止しました: {reason}。そのフレームでマスクを描き直してから再開してください。",
+    "シーンが切り替わりました", "信頼度が不足しています"],
+  zh: ["已添加 {count} 个图层。在第 {frame} 帧停止追踪：{reason}。请在该帧重新绘制遮罩后再继续。",
+    "场景已切换", "置信度不足"],
+};
+for (const [language, copy] of Object.entries(TRACKING_STOP_COPY)) {
+  TRANSLATIONS[language]["tracking.renew"] = copy[0];
+  TRANSLATIONS[language]["tracking.reasonScene"] = copy[1];
+  TRANSLATIONS[language]["tracking.reasonWeak"] = copy[2];
+}
+

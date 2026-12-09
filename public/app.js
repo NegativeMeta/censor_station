@@ -1543,6 +1543,12 @@ function markTrackingFailed(target, batchId) {
   if (target.status !== "approved" && target.status !== "rejected") target.status = "pending";
 }
 
+function stopReasonText(reason) {
+  if (reason === "scene-change") return t("tracking.reasonScene");
+  if (reason === "low-confidence") return t("tracking.reasonWeak");
+  return "";
+}
+
 function yieldTrackingStep() {
   // requestAnimationFrame is paused in background tabs, which used to freeze
   // propagation until the user returned. Race it with a timer so tracking can
@@ -1670,6 +1676,7 @@ async function propagateSelectedLayer() {
   let done = 0;
   let failure = "";
   let failedFrame = null;
+  let stopReason = "";
   let currentTarget = null;
   let stopped = false;
   try {
@@ -1719,6 +1726,7 @@ async function propagateSelectedLayer() {
           markTrackingFailed(target, batch.id);
           batch.stopped.push(target);
           failedFrame = target;
+          stopReason = result.reason || "";
           stopped = true;
           break;
         }
@@ -1755,9 +1763,16 @@ async function propagateSelectedLayer() {
     dialog.close();
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);
-    const message = failure || t(state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.stopped" : "tracking.done", {
-      count: batch.added.length, frames: batch.stopped.map((frame) => frame.frameIndex + 1).join(", "),
-    });
+    const stoppedFrames = batch.stopped.map((frame) => frame.frameIndex + 1).join(", ");
+    const message = failure || t(
+      state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.renew" : "tracking.done",
+      {
+        count: batch.added.length,
+        frames: stoppedFrames,
+        frame: batch.stopped.length ? batch.stopped[0].frameIndex + 1 : "",
+        reason: stopReasonText(stopReason),
+      },
+    );
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
