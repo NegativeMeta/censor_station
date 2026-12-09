@@ -46,6 +46,11 @@ NCC_GATE = 0.5             # minimum masked correlation for a usable frame
 MASK_RATIO_MIN = 0.35      # reject candidates that collapse the mask
 IDENTITY_PRIOR = 0.02      # small preference for not moving when tied
 FRAME_CHANGE_GATE = 0.70   # 1 - global NCC; above this the scene was replaced
+RIGID_MOTION_PERCENTILE = 55  # points above this share of motion drive the fit
+COHERENCE_LIMIT = 0.60        # uniform motion keeps the raw field
+FORCE_RIGID = True            # dense fields are always rigidified
+AREA_TOLERANCE_MIN = 0.85     # mask may shrink to 85% of what the user drew
+AREA_TOLERANCE_MAX = 1.15     # ...and grow to 115%, never beyond
 FLAT_STD = 6.0             # below this the colour term carries no information
 APPEARANCE_SIDE = 128      # template budget in working pixels
 APPEARANCE_MARGIN = 0.25   # context ring added around the layer box
@@ -560,6 +565,88 @@ def appearance_matrix(previous: "Frame", following: "Frame", layer, center=None)
     return matrix, float(value)
 
 
+def polygon_area(polygon) -> float:
+    points = np.asarray(polygon, np.float64).reshape(-1, 2)
+    if len(points) < 3:
+        return 0.0
+    x = points[:, 0]
+    y = points[:, 1]
+    return float(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def clamp_area(updated, seed_area, width, height):
+    """Keep the censor area within a band of the mask the user drew.
+
+    A dense flow always carries a little divergence, so the outline grows a
+    fraction of a percent per frame and the object eventually pokes out of a
+    mask that swallowed the frame. The band allows the subject to come closer
+    to the camera but stops the compounding.
+    """
+    if not seed_area:
+        return updated
+    polygon = np.asarray(updated.get("polygon") or [], np.float32).reshape(-1, 2)
+    if len(polygon) < 3:
+        return updated
+    area = polygon_area(polygon)
+    if area <= 0:
+        return updated
+    ratio = area / seed_area
+    if AREA_TOLERANCE_MIN <= ratio <= AREA_TOLERANCE_MAX:
+        return updated
+    target = min(max(ratio, AREA_TOLERANCE_MIN), AREA_TOLERANCE_MAX)
+    factor = math.sqrt(target / ratio)
+    centre = polygon.mean(axis=0)
+    updated = dict(updated)
+    updated["polygon"] = (centre + (polygon - centre) * factor).tolist()
+    return updated
+
+
+def rigid_field(field, mask_small, frame: "Frame", allow_scale: bool = True):
+    """Best similarity fit of a dense field over the mask, in full resolution.
+
+    Applying the raw field point by point stretches the outline: the leading
+    edge travels with the object while the trailing edge stays on the static
+    background, so the area grows every frame until the object escapes the mask.
+    Fitting one similarity keeps the shape and still follows translation,
+    rotation and scale.
+
+    ``allow_scale`` stays off for dense flows: their fitted scale creeps a
+    fraction of a percent per frame and compounds into a mask that swallows the
+    frame. Template matches keep their scale, which is deliberate and bounded.
+    """
+    ys, xs = np.nonzero(mask_small > 127)
+    if len(xs) < 32:
+        return None
+    step = max(1, len(xs) // 256)
+    xs = xs[::step].astype(np.float32)
+    ys = ys[::step].astype(np.float32)
+    points = np.stack([xs, ys], axis=-1)
+    flow = sample_flow(field, points)
+    # The outline covers the object and some static background. Letting the
+    # background vote drags the fit towards "no motion", so the points that
+    # actually travel get the weight.
+    magnitude = np.linalg.norm(flow, axis=1)
+    if magnitude.size >= 64:
+        keep = magnitude >= np.percentile(magnitude, RIGID_MOTION_PERCENTILE)
+        if int(keep.sum()) >= 32:
+            points = points[keep]
+            flow = flow[keep]
+    matrix, _ = cv2.estimateAffinePartial2D(points, points + flow, method=cv2.RANSAC,
+                                            ransacReprojThreshold=2.0)
+    if matrix is None:
+        return None
+    if not allow_scale:
+        scale = math.sqrt(abs(matrix[0, 0] * matrix[1, 1] - matrix[0, 1] * matrix[1, 0]))
+        if scale > 1e-6:
+            rotation = matrix[:, :2] / scale
+            centre = points.mean(axis=0)
+            # Dropping the scale moves every point towards the origin, so the
+            # translation has to absorb it or the mask jumps sideways.
+            matrix[:, 2] += (scale - 1.0) * (rotation @ centre)
+            matrix[:, :2] = rotation
+    return field_from_matrix(frame, matrix)
+
+
 def frame_change(previous: "Frame", following: "Frame") -> float:
     """How much of the frame survived: 0 means identical, 1 means nothing matches.
 
@@ -569,6 +656,30 @@ def frame_change(previous: "Frame", following: "Frame") -> float:
     whole = np.ones(previous.small.shape, bool)
     correlation = normalized_correlation(previous.small, following.small, whole)
     return 1.0 - max(0.0, correlation)
+
+
+def flow_coherence(field, frame: "Frame", mask_small) -> float:
+    """How much the region moves as one, 1 = one vector, 0 = half against half."""
+    ys, xs = np.nonzero(mask_small > 127)
+    if len(xs) < 32:
+        return 1.0
+    step = max(1, len(xs) // 256)
+    points = np.stack([xs[::step], ys[::step]], axis=-1).astype(np.float32)
+    work = cv2.resize(field, (frame.small.shape[1], frame.small.shape[0]),
+                      interpolation=cv2.INTER_AREA) * frame.scale
+    flow = sample_flow(work, points)
+    magnitude = float(np.linalg.norm(flow, axis=1).mean())
+    if magnitude < 1e-3:
+        return 1.0
+    return float(np.linalg.norm(flow.mean(axis=0)) / magnitude)
+
+
+def _rigid_variant(field, frame: "Frame", mask_small, allow_scale: bool = True):
+    """Similarity version of a dense field, or the field itself if the fit fails."""
+    work = cv2.resize(field, (frame.small.shape[1], frame.small.shape[0]),
+                      interpolation=cv2.INTER_AREA) * frame.scale
+    rigid = rigid_field(work, mask_small, frame, allow_scale=allow_scale)
+    return field if rigid is None else rigid
 
 
 def track(request):
@@ -690,16 +801,16 @@ def track(request):
     for candidate, scored in zip(candidates, scored_candidates):
         if scored is None:
             continue
-        name, source, field_full = candidate[0], candidate[1], candidate[2]
+        name, source, field_full, source_mask = candidate[0], candidate[1], candidate[2], candidate[3]
         score, correlation = scored
         if best is None or score > best[0]:
-            best = (score, correlation, name, source, field_full)
+            best = (score, correlation, name, source, field_full, source_mask)
 
     if best is None:
         return {"tracked": False, "reason": "photometric", "score": 0.0,
                 "frameChange": round(change, 3)}
 
-    score, correlation, name, source, field = best
+    score, correlation, name, source, field, source_mask = best
     prior_confidence = float(request.get("confidence", 1.0) or 1.0)
     confidence = 0.7 * max(0.0, min(1.0, prior_confidence)) + 0.3 * max(0.0, correlation)
     if correlation < NCC_GATE or confidence < CONFIDENCE_GATE:
@@ -708,9 +819,23 @@ def track(request):
                 "frameChange": round(change, 3)}
 
     # Always deform the layer the winning candidate was measured from, so an
-    # anchor win resets accumulated drift instead of compounding it.
+    # anchor win resets accumulated drift instead of compounding it. The applied
+    # motion is the similarity fit of the field, never the raw per-point field.
     source_layer = anchor_layer if name.startswith("anchor-") else layer
-    updated = apply_field(source_layer, field)
+    # Only the pure patch matches carry a clean similarity. Composed ones
+    # (appearance-hybrid) are dense fields and must be rigidified like the rest.
+    # When the whole region travels together (camera pan, body moving with the
+    # object) the raw field is accurate and keeps the shape. When the object
+    # moves against a static background the field is split, and only a single
+    # similarity avoids stretching the outline.
+    coherence = flow_coherence(field, source, source_mask)
+    if name in ("appearance", "anchor-appearance") or (not FORCE_RIGID and coherence >= COHERENCE_LIMIT):
+        updated = apply_field(source_layer, field)
+    else:
+        updated = apply_field(source_layer, _rigid_variant(field, source, source_mask))
+    seed_area = float(layer.get("trackingSeedArea") or 0.0) or polygon_area(layer.get("polygon") or [])
+    updated = clamp_area(updated, seed_area, previous.width, previous.height)
+    updated["trackingSeedArea"] = seed_area
 
     # The hint chain stays independent from the reported layer: feeding an
     # anchor-corrected outline back as the hint makes the similarity collapse.
@@ -724,7 +849,10 @@ def track(request):
             if candidate_name in ("affine", "dense"):
                 chain_field = candidate_field
                 break
-    hint_layer = apply_field(layer, chain_field) if chain_field is not None else copy.deepcopy(updated)
+    if chain_field is not None:
+        hint_layer = apply_field(layer, _rigid_variant(chain_field, previous, mask_small))
+    else:
+        hint_layer = copy.deepcopy(updated)
 
     return {
         "tracked": True,
