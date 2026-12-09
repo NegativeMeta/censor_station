@@ -1,5 +1,5 @@
 import { state } from "./modules/store.js";
-import { clamp, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
+import { clamp, distanceToPolygon, pointInPolygon, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
 import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
 import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
 import { loadSettings, saveSettings, DEFAULT_STYLE_SETTINGS } from "./modules/settings.js";
@@ -1256,21 +1256,54 @@ function createManualLayer(item) {
   state.selected = item.detections.length - 1;
 }
 
+/** True when the image-space point falls inside the layer's censored area. */
+function pointInLayer(box, x, y) {
+  if (!box || box.visible === false) return false;
+  let inside = false;
+  const polygon = box.polygon || [];
+  if (polygon.length >= 3) {
+    inside = pointInPolygon(polygon, x, y);
+    if (!inside && (box.padding || 0) > 0) inside = distanceToPolygon(polygon, x, y) <= box.padding;
+  }
+  for (const edit of box.brushEdits || []) {
+    if (Math.hypot(edit.x - x, edit.y - y) > edit.radius) continue;
+    inside = edit.mode !== "erase";
+  }
+  return inside;
+}
+
+/** Topmost layer under the point, so drawing or erasing targets what is visible. */
+function layerAtPoint(item, x, y) {
+  const detections = item?.detections || [];
+  for (let index = detections.length - 1; index >= 0; index--) {
+    if (pointInLayer(detections[index], x, y)) return index;
+  }
+  return -1;
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   const item = currentFile();
   if (!item?.image) return;
   if (event.button !== 0 && event.button !== 2) return;
+  const rect = canvas.getBoundingClientRect();
+  const scale = Number(canvas.dataset.scale || 1);
+  const pointX = (event.clientX - rect.left) / scale;
+  const pointY = (event.clientY - rect.top) / scale;
   const created = item.detections.length === 0;
   if (created) {
     createManualLayer(item);
+  } else {
+    const hit = layerAtPoint(item, pointX, pointY);
+    if (hit >= 0 && hit !== state.selected) {
+      state.selected = hit;
+      renderLayers();
+    }
   }
   if (state.selected < 0 || !item.detections[state.selected]) state.selected = item.detections.length - 1;
-  const rect = canvas.getBoundingClientRect();
-  const scale = Number(canvas.dataset.scale || 1);
   state.brush = { mode: event.button === 2 ? "erase" : "add", boxIndex: state.selected, last: null, pointerId: event.pointerId };
   canvas.setPointerCapture(event.pointerId);
   event.preventDefault();
-  brushAt((event.clientX - rect.left) / scale, (event.clientY - rect.top) / scale);
+  brushAt(pointX, pointY);
   syncControls();
   // Let the censorship paint before rebuilding the layer row and its thumbnail.
   if (created) requestRender({ layers: true, queue: true, controls: true });

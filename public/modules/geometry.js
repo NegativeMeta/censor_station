@@ -12,6 +12,34 @@ export function renderPolygon(box) {
   return box.polygon || [];
 }
 
+export function pointInPolygon(polygon, x, y) {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const [xi, yi] = polygon[index];
+    const [xj, yj] = polygon[previous];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegment(x, y, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lengthSquared = dx * dx + dy * dy;
+  const amount = lengthSquared ? clamp(((x - x1) * dx + (y - y1) * dy) / lengthSquared, 0, 1) : 0;
+  return Math.hypot(x - (x1 + dx * amount), y - (y1 + dy * amount));
+}
+
+export function distanceToPolygon(polygon, x, y) {
+  let shortest = Infinity;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const [xi, yi] = polygon[index];
+    const [xj, yj] = polygon[previous];
+    shortest = Math.min(shortest, distanceToSegment(x, y, xj, yj, xi, yi));
+  }
+  return shortest;
+}
+
 export function polygonBounds(polygon) {
   if (!polygon?.length) return null;
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
