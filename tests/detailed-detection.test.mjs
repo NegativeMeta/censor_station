@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nonMaxSuppress, planRefineRegions, planTiles } from "../src/webDetector.js";
+import { mirrorDetections, nonMaxSuppress, planRefineRegions, planTiles } from "../src/webDetector.js";
 
 test("planTiles splits large images into overlapping tiles", () => {
   const tiles = planTiles(1280, 1280);
@@ -49,6 +49,14 @@ test("nonMaxSuppress keeps a small distinct part inside a much bigger box", () =
     { class: "penis", score: 0.3, box: [80, 80, 40, 40] },
   ]);
   assert.equal(kept.length, 2);
+});
+
+test("mirrorDetections maps a flipped detection back to the original frame", () => {
+  const region = { x: 40, y: 100, w: 180, h: 120 };
+  const [detection] = mirrorDetections([{ class: "penis", score: 0.3, box: [10, 20, 50, 60], polygon: [[10, 20], [60, 20], [60, 80]] }], region);
+  // axis = 2*40 + 180 = 260
+  assert.deepEqual(detection.box, [200, 20, 50, 60]);
+  assert.deepEqual(detection.polygon, [[250, 20], [200, 20], [200, 80]]);
 });
 
 test("planRefineRegions zooms around detections and stays inside the image", () => {

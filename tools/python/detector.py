@@ -171,6 +171,15 @@ def plan_refine_regions(detections: list[dict[str, object]], width: int, height:
     return regions
 
 
+def _mirror_detections(detections: list[dict[str, object]], region: dict[str, int]) -> list[dict[str, object]]:
+    axis = region["x"] * 2 + region["w"]
+    return [{
+        **detection,
+        "box": [axis - detection["box"][0] - detection["box"][2], detection["box"][1], detection["box"][2], detection["box"][3]],
+        "polygon": [[axis - point[0], point[1]] for point in detection["polygon"]],
+    } for detection in detections]
+
+
 def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
     image_path = request["imagePath"]
     threshold = max(0.01, min(0.99, float(request.get("threshold", 0.5))))
@@ -198,15 +207,18 @@ def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
             finally:
                 Path(handle.name).unlink(missing_ok=True)
         # Zoom around confident detections so a nearby half-hidden part is seen bigger.
+        # Each zoom runs normal and mirrored: some poses only read as a genital flipped.
         for region in plan_refine_regions(_non_max_suppress(detections), width, height):
             crop = image.crop((region["x"], region["y"], region["x"] + region["w"], region["y"] + region["h"]))
-            handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-            handle.close()
-            try:
-                crop.save(handle.name)
-                with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
-                    predictions = model.predict(source=handle.name, conf=REFINE_THRESHOLD, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
-                detections.extend(_collect(predictions, requested_classes, region["x"], region["y"]))
-            finally:
-                Path(handle.name).unlink(missing_ok=True)
+            for mirror in (False, True):
+                handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+                handle.close()
+                try:
+                    (crop.transpose(Image.FLIP_LEFT_RIGHT) if mirror else crop).save(handle.name)
+                    with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
+                        predictions = model.predict(source=handle.name, conf=REFINE_THRESHOLD, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+                    found = _collect(predictions, requested_classes, region["x"], region["y"])
+                    detections.extend(_mirror_detections(found, region) if mirror else found)
+                finally:
+                    Path(handle.name).unlink(missing_ok=True)
     return _non_max_suppress(detections)

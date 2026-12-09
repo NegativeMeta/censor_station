@@ -133,7 +133,7 @@ export function planRefineRegions(detections, width, height, maxRegions = MAX_RE
   }).filter((region) => region.w * region.h < width * height * 0.8);
 }
 
-function preprocess(image, region = null) {
+function preprocess(image, region = null, mirror = false) {
   const width = image.naturalWidth || image.width;
   const height = image.naturalHeight || image.height;
   const source = region || { x: 0, y: 0, w: width, h: height };
@@ -149,6 +149,12 @@ function preprocess(image, region = null) {
   context.fillStyle = "rgb(114, 114, 114)";
   context.fillRect(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE);
   context.imageSmoothingEnabled = true;
+  // Mirroring is a cheap test-time augmentation: some poses only read as a
+  // genital when seen flipped, so the zoom pass runs both.
+  if (mirror) {
+    context.translate(MODEL_INPUT_SIZE, 0);
+    context.scale(-1, 1);
+  }
   context.drawImage(image, source.x, source.y, source.w, source.h, padX, padY, drawWidth, drawHeight);
   const pixels = context.getImageData(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE).data;
   const plane = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
@@ -326,6 +332,15 @@ function rectanglePolygon(box) {
   return [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
 }
 
+export function mirrorDetections(detections, region) {
+  const axis = region.x * 2 + region.w;
+  return detections.map((detection) => ({
+    ...detection,
+    box: [axis - detection.box[0] - detection.box[2], detection.box[1], detection.box[2], detection.box[3]],
+    polygon: detection.polygon.map(([x, y]) => [axis - x, y]),
+  }));
+}
+
 function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.58) {
   const rows = outputs.output0?.data || outputs[0]?.data;
   const proto = outputs.output1?.data || outputs[1]?.data;
@@ -443,11 +458,14 @@ export function createWebDetector() {
         // Zoom around confident detections: a partly hidden part next to a clear
         // one scores much better when it fills the model input.
         for (const region of planRefineRegions(merged, width, height)) {
-          const meta = preprocess(image, region);
-          const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
-          const outputs = await session.run({ [session.inputNames[0]]: input });
-          merged = merged.concat(decodeDetections(outputs, meta, REFINE_THRESHOLD, classes, clamp(maskThreshold, 0.45, 0.9)));
-          if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
+          for (const mirror of [false, true]) {
+            const meta = preprocess(image, region, mirror);
+            const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+            const outputs = await session.run({ [session.inputNames[0]]: input });
+            const extra = decodeDetections(outputs, meta, REFINE_THRESHOLD, classes, clamp(maskThreshold, 0.45, 0.9));
+            merged = merged.concat(mirror ? mirrorDetections(extra, region) : extra);
+            if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
+          }
           refined += 1;
         }
         merged = nonMaxSuppress(merged);
