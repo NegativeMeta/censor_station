@@ -16,13 +16,22 @@ into the target frame, then measuring masked normalized cross correlation.
 The score is compared against the identity baseline, so a candidate that
 explains real motion beats a mask that merely sits on static background.
 
-Everything runs on CPU: no OpenCL, CUDA or detector inference is used here.
+Everything runs on CPU: no OpenCL, CUDA or detector inference is used here. The
+candidate residuals and the scoring passes run on a small thread pool, because
+each one is an independent OpenCV call and OpenCV releases the GIL.
+
+Tuning knobs (environment variables, mostly for benchmarks):
+``CENSOR_TRACK_WORKERS`` pool size (default: cores - 1, capped at 8) and
+``CENSOR_TRACK_CV_THREADS`` OpenCV's own worker count (default 1, since the pool
+already saturates the cores).
 """
 
 from __future__ import annotations
 
 import copy
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -93,28 +102,37 @@ def resample_ring(points, count):
     return result
 
 
+def _grid(height: int, width: int):
+    """Cached pixel-centre grid: rebuilding it per call dominated the runtime."""
+    key = (height, width)
+    cached = _GRIDS.get(key)
+    if cached is None:
+        if len(_GRIDS) > 8:
+            _GRIDS.clear()
+        cached = np.meshgrid(np.arange(width, dtype=np.float32),
+                             np.arange(height, dtype=np.float32))
+        _GRIDS[key] = cached
+    return cached
+
+
+_GRIDS: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+
+
 def sample_flow(flow, points):
     """Bilinearly sample a dense displacement field at fractional points."""
     height, width = flow.shape[:2]
     points = np.asarray(points, dtype=np.float32).reshape(-1, 2)
-    xs = np.clip(points[:, 0], 0, width - 1.001)
-    ys = np.clip(points[:, 1], 0, height - 1.001)
-    x0 = np.floor(xs).astype(np.int32)
-    y0 = np.floor(ys).astype(np.int32)
-    x1 = np.minimum(x0 + 1, width - 1)
-    y1 = np.minimum(y0 + 1, height - 1)
-    fx = (xs - x0)[:, None]
-    fy = (ys - y0)[:, None]
-    top = flow[y0, x0] * (1 - fx) + flow[y0, x1] * fx
-    bottom = flow[y1, x0] * (1 - fx) + flow[y1, x1] * fx
-    return top * (1 - fy) + bottom * fy
+    map_x = np.clip(points[:, 0], 0, width - 1.001).reshape(1, -1)
+    map_y = np.clip(points[:, 1], 0, height - 1.001).reshape(1, -1)
+    dx = cv2.remap(flow[..., 0], map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    dy = cv2.remap(flow[..., 1], map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return np.stack([dx.reshape(-1), dy.reshape(-1)], axis=-1)
 
 
 def warp(image, field, border=cv2.BORDER_REPLICATE, border_value=0):
     """Warp an image or mask into the target frame of a forward flow field."""
     height, width = image.shape[:2]
-    grid_x, grid_y = np.meshgrid(np.arange(width, dtype=np.float32),
-                                 np.arange(height, dtype=np.float32))
+    grid_x, grid_y = _grid(height, width)
     return cv2.remap(image, grid_x - field[..., 0], grid_y - field[..., 1],
                      cv2.INTER_LINEAR, borderMode=border, borderValue=border_value)
 
@@ -122,11 +140,12 @@ def warp(image, field, border=cv2.BORDER_REPLICATE, border_value=0):
 def compose_fields(base, residual):
     """Compose base motion with a residual measured in base-aligned coords."""
     height, width = base.shape[:2]
-    grid_x, grid_y = np.meshgrid(np.arange(width, dtype=np.float32),
-                                 np.arange(height, dtype=np.float32))
-    shifted = np.stack([grid_x + base[..., 0], grid_y + base[..., 1]], axis=-1)
-    sampled = sample_flow(residual, shifted).reshape(height, width, 2)
-    return (base + sampled).astype(np.float32)
+    grid_x, grid_y = _grid(height, width)
+    map_x = grid_x + base[..., 0]
+    map_y = grid_y + base[..., 1]
+    dx = cv2.remap(residual[..., 0], map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    dy = cv2.remap(residual[..., 1], map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return base + np.stack([dx, dy], axis=-1)
 
 
 def normalized_correlation(a, b, region):
@@ -217,11 +236,21 @@ def field_from_matrix(frame: Frame, matrix):
     scale = frame.scale
     full = np.diag([1.0 / scale, 1.0 / scale, 1.0]) @ work @ np.diag([scale, scale, 1.0])
     height, width = frame.height, frame.width
-    grid_x, grid_y = np.meshgrid(np.arange(width, dtype=np.float32),
-                                 np.arange(height, dtype=np.float32))
-    mapped_x = full[0, 0] * grid_x + full[0, 1] * grid_y + full[0, 2]
-    mapped_y = full[1, 0] * grid_x + full[1, 1] * grid_y + full[1, 2]
-    return np.stack([mapped_x - grid_x, mapped_y - grid_y], axis=-1).astype(np.float32)
+    grid_x, grid_y = _grid(height, width)
+    field = np.empty((height, width, 2), np.float32)
+    # Write into the field directly: building temporaries and stacking them cost
+    # more than the arithmetic itself at 1280x720.
+    plane_x = field[..., 0]
+    plane_y = field[..., 1]
+    np.multiply(grid_x, full[0, 0], out=plane_x)
+    plane_x += full[0, 1] * grid_y
+    plane_x += full[0, 2]
+    plane_x -= grid_x
+    np.multiply(grid_x, full[1, 0], out=plane_y)
+    plane_y += full[1, 1] * grid_y
+    plane_y += full[1, 2]
+    plane_y -= grid_y
+    return field
 
 
 def affine_matrix(source: Frame, target: Frame, mask):
@@ -318,15 +347,31 @@ def ring_similarity(source_layer, hint_layer, count=64):
     a = resample_ring(np.asarray(source, np.float32), count)
     b = resample_ring(np.asarray(hint, np.float32), count)
     best = None
-    for shift in range(count):
+
+    def attempt(shift):
+        nonlocal best
         rolled = np.roll(b, shift, axis=0)
         matrix, _ = cv2.estimateAffinePartial2D(a, rolled, method=cv2.RANSAC, ransacReprojThreshold=3)
         if matrix is None:
-            continue
+            return None
         predicted = (matrix[:, :2] @ a.T).T + matrix[:, 2]
         error = float(np.mean(np.linalg.norm(predicted - rolled, axis=1)))
         if best is None or error < best[0]:
             best = (error, matrix)
+        return error
+
+    # Coarse sweep, then refine around the winner: the full 64-shift RANSAC sweep
+    # was the second most expensive stage and the error curve is smooth.
+    step = 4
+    best_shift = 0
+    best_error = math.inf
+    for shift in range(0, count, step):
+        error = attempt(shift)
+        if error is not None and error < best_error:
+            best_error, best_shift = error, shift
+    for shift in range(best_shift - step + 1, best_shift + step):
+        if shift % step:
+            attempt(shift % count)
     return best[1] if best else None
 
 
@@ -355,6 +400,28 @@ def apply_field(layer, field):
     return updated
 
 
+_WORKERS = int(os.environ.get("CENSOR_TRACK_WORKERS", "0")) or max(1, min(8, (os.cpu_count() or 4) - 1))
+_POOL = ThreadPoolExecutor(max_workers=_WORKERS, thread_name_prefix="censor-track")
+# With the candidate pool already saturating the cores, OpenCV's own worker pool
+# only adds contention: one thread per task measured faster than the default.
+if _WORKERS > 1:
+    cv2.setNumThreads(int(os.environ.get("CENSOR_TRACK_CV_THREADS", "1")))
+
+
+def _flow_job(job, following: "Frame"):
+    """Dense residual for one candidate, optionally measured from an aligned frame."""
+    frame, base = job
+    source = frame.full if base is None else warp(frame.full, base)
+    return dense_flow(source, following.full)
+
+
+def _score_candidate(candidate, following: "Frame"):
+    name, source, field_full, mask, source_baseline, prior = candidate
+    field_work = cv2.resize(field_full, (source.small.shape[1], source.small.shape[0]),
+                            interpolation=cv2.INTER_AREA) * source.scale
+    return evaluate(source, following, field_work, mask, source_baseline, prior)
+
+
 def track(request):
     previous = Frame(request["previousPath"])
     following = Frame(request["followingPath"])
@@ -373,16 +440,19 @@ def track(request):
                             interpolation=cv2.INTER_NEAREST)
     baseline = identity_correlation(previous, following, mask_small)
 
-    candidates = []
+    # Phase 1 (cheap, sequential): the base fields. Every dense residual is
+    # measured from one of these, so they must exist before the flows run.
+    plans = []   # name, source, mask, baseline, prior, kind, base, flow_key
+    flows = {}   # flow_key -> (frame, base or None)
+
     affine = affine_matrix(previous, following, mask_small)
     if affine is not None:
         base = field_from_matrix(previous, affine)
-        candidates.append(("affine", previous, base, mask_small, baseline, 0.05))
-        aligned = warp(previous.full, base)
-        residual = dense_flow(aligned, following.full)
-        candidates.append(("hybrid", previous, compose_fields(base, residual), mask_small, baseline, 0.10))
-    candidates.append(("dense", previous, dense_flow(previous.full, following.full),
-                       mask_small, baseline, 0.0))
+        plans.append(("affine", previous, mask_small, baseline, 0.05, "field", base, None))
+        plans.append(("hybrid", previous, mask_small, baseline, 0.10, "compose", base, "hybrid"))
+        flows["hybrid"] = (previous, base)
+    plans.append(("dense", previous, mask_small, baseline, 0.0, "flow", None, "dense"))
+    flows["dense"] = (previous, None)
 
     anchor_layer = request.get("anchorLayer")
     anchor_path = request.get("anchorPath")
@@ -398,14 +468,14 @@ def track(request):
                 anchor_affine = affine_matrix(anchor, following, anchor_mask_small)
                 if anchor_affine is not None:
                     anchor_base = field_from_matrix(anchor, anchor_affine)
-                    aligned = warp(anchor.full, anchor_base)
-                    residual = dense_flow(aligned, following.full)
-                    candidates.append(("anchor-hybrid", anchor, compose_fields(anchor_base, residual),
-                                       anchor_mask_small, anchor_baseline, 0.08))
-                    candidates.append(("anchor-affine", anchor, anchor_base,
-                                       anchor_mask_small, anchor_baseline, 0.03))
-                candidates.append(("anchor-dense", anchor, dense_flow(anchor.full, following.full),
-                                   anchor_mask_small, anchor_baseline, 0.0))
+                    plans.append(("anchor-hybrid", anchor, anchor_mask_small, anchor_baseline, 0.08,
+                                  "compose", anchor_base, "anchor-hybrid"))
+                    plans.append(("anchor-affine", anchor, anchor_mask_small, anchor_baseline, 0.03,
+                                  "field", anchor_base, None))
+                    flows["anchor-hybrid"] = (anchor, anchor_base)
+                plans.append(("anchor-dense", anchor, anchor_mask_small, anchor_baseline, 0.0,
+                              "flow", None, "anchor-dense"))
+                flows["anchor-dense"] = (anchor, None)
 
                 # Geometric hint: the chained outline tells us where the anchor
                 # region should be, then the dense residual refines it. This
@@ -415,12 +485,11 @@ def track(request):
                 similarity = ring_similarity(anchor_layer, hint_layer)
                 if similarity is not None:
                     guided_base = field_from_matrix(anchor, similarity)
-                    guided_residual = dense_flow(warp(anchor.full, guided_base), following.full)
-                    candidates.append(("anchor-guided", anchor,
-                                       compose_fields(guided_base, guided_residual),
-                                       anchor_mask_small, anchor_baseline, 0.07))
-                    candidates.append(("anchor-similarity", anchor, guided_base,
-                                       anchor_mask_small, anchor_baseline, 0.04))
+                    plans.append(("anchor-guided", anchor, anchor_mask_small, anchor_baseline, 0.07,
+                                  "compose", guided_base, "anchor-guided"))
+                    plans.append(("anchor-similarity", anchor, anchor_mask_small, anchor_baseline, 0.04,
+                                  "field", guided_base, None))
+                    flows["anchor-guided"] = (anchor, guided_base)
 
                 # Absolute snap: fit the anchor outline to strong edges in the
                 # target frame. It never accumulates drift because it starts
@@ -431,22 +500,41 @@ def track(request):
                     snap_matrix, snap_support = edge_similarity(following.full, seed_ring)
                     if snap_matrix is not None and snap_support >= 0.5:
                         snap_base = field_from_matrix(anchor, snap_matrix)
-                        snap_residual = dense_flow(warp(anchor.full, snap_base), following.full)
-                        candidates.append(("anchor-snap", anchor,
-                                           compose_fields(snap_base, snap_residual),
-                                           anchor_mask_small, anchor_baseline, 0.05))
+                        plans.append(("anchor-snap", anchor, anchor_mask_small, anchor_baseline, 0.05,
+                                      "compose", snap_base, "anchor-snap"))
+                        flows["anchor-snap"] = (anchor, snap_base)
+
+    # Phase 2: the dense residuals, in parallel. Each is an independent DIS pass
+    # and OpenCV releases the GIL, so threads give real speedup here.
+    if flows:
+        keys = list(flows)
+        args = [flows[key] for key in keys]
+        for key, flow in zip(keys, _POOL.map(lambda job: _flow_job(job, following), args)):
+            flows[key] = flow
+
+    # Phase 3: assemble the candidates in their original order so ties still
+    # resolve to the earlier candidate.
+    candidates = []
+    for name, source, mask, source_baseline, prior, kind, base, flow_key in plans:
+        if kind == "field":
+            field_full = base
+        elif kind == "flow":
+            field_full = flows[flow_key]
+        else:
+            field_full = compose_fields(base, flows[flow_key])
+        candidates.append((name, source, field_full, mask, source_baseline, prior))
 
     # Identity is always a candidate: if nothing moved, keeping the layer is right.
     candidates.append(("identity", previous, np.zeros((previous.height, previous.width, 2), np.float32),
                        mask_small, baseline, IDENTITY_PRIOR))
 
+    # Phase 4: score every candidate, in parallel, then pick the best in order.
+    scored_candidates = _POOL.map(lambda candidate: _score_candidate(candidate, following), candidates)
     best = None
-    for name, source, field_full, source_mask, source_baseline, prior in candidates:
-        field_work = cv2.resize(field_full, (source.small.shape[1], source.small.shape[0]),
-                                interpolation=cv2.INTER_AREA) * source.scale
-        scored = evaluate(source, following, field_work, source_mask, source_baseline, prior)
+    for candidate, scored in zip(candidates, scored_candidates):
         if scored is None:
             continue
+        name, source, field_full = candidate[0], candidate[1], candidate[2]
         score, correlation = scored
         if best is None or score > best[0]:
             best = (score, correlation, name, source, field_full)
