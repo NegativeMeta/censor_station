@@ -16,4 +16,5 @@ export const brushSizeValue = signal("24 px");
 export const thresholdValue = signal("85%");
 export const maskThresholdValue = signal("90%");
 export const maskInsetValue = signal("1 px");
+export const gifTargetValue = signal(16);
 export const trackingSummary = signal("");

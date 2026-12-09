@@ -2155,6 +2155,7 @@ async function saveApprovedGifFrames(approved, onOneSaved) {
 /** Build the final GIF: frames with layers go censored, the rest go untouched. */
 function renderGifTargetSize() {
   const value = Number($("gif-target-size").value);
+  setUiSignal("gifTargetValue", value);
   $("gif-target-size-value").textContent = value ? `${value} MB` : t("gif.unlimited");
 }
 $("gif-target-size").addEventListener("input", renderGifTargetSize);

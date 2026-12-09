@@ -1,5 +1,14 @@
 import { useState } from "preact/hooks";
-import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, maskThresholdValue, maskInsetValue, trackingSummary } from "../signals.js";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, maskThresholdValue, maskInsetValue, gifTargetValue, trackingSummary } from "../signals.js";
+
+// Preact rewrites a range input's value whenever the rendered value differs from
+// the DOM one, which snapped sliders back mid-drag. Binding each slider to the
+// same signal its input handler updates keeps both sides equal, so no write
+// happens while dragging.
+function sliderNumber(signal, fallback) {
+  const parsed = Number.parseInt(signal.value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
 
 function Accordion({ id, title, titleKey, children, className = "" }) {
   const [open, setOpen] = useState(false);
@@ -63,18 +72,18 @@ export function SettingsPanel() {
       <div id="options" className="censor-settings-group">
         <label className="field-label censor-settings-label" data-i18n="controls.optionsTitle">OPTIONS</label>
         <div className="field-row"><label className="field-label" htmlFor="padding" data-i18n="controls.padding">Margen de seguridad</label><output id="padding-value">{paddingValue.value}</output></div>
-        <input id="padding" type="range" min="0" max="60" value="8" disabled />
+        <input id="padding" type="range" min="0" max="60" value={sliderNumber(paddingValue, 8)} disabled />
         <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">{brushSizeValue.value}</output></div>
-        <input id="brush-size" type="range" min="4" max="120" value="24" disabled />
+        <input id="brush-size" type="range" min="4" max="120" value={sliderNumber(brushSizeValue, 24)} disabled />
         <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">{thresholdValue.value}</output></div>
-        <input id="threshold" type="range" min="10" max="90" value="85" />
+        <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
         <p className="help" data-i18n="controls.thresholdHelp">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</p>
         <div hidden>
           <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
-          <input id="mask-threshold" type="range" min="45" max="90" value="90" />
+          <input id="mask-threshold" type="range" min="45" max="90" value={sliderNumber(maskThresholdValue, 90)} />
           <p className="help" data-i18n="controls.maskThresholdHelp">Ciñe el borde al cuerpo subiendo el valor. Reanaliza para aplicarlo.</p>
           <div className="field-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><output id="mask-inset-value">{maskInsetValue.value}</output></div>
-          <input id="mask-inset" type="range" min="0" max="4" step="1" value="1" />
+          <input id="mask-inset" type="range" min="0" max="4" step="1" value={sliderNumber(maskInsetValue, 1)} />
           <p className="help" data-i18n="controls.maskInsetHelp">Recorta un poco el borde de las máscaras automáticas.</p>
         </div>
       </div>
@@ -124,7 +133,7 @@ export function SettingsPanel() {
 
       <Accordion id="gif-export" titleKey="gif.export" title="GIF EXPORT">
         <div className="field-row"><label className="field-label" htmlFor="gif-target-size" data-i18n="gif.target">Target file size</label><output id="gif-target-size-value">16 MB</output></div>
-        <input id="gif-target-size" type="range" min="0" max="100" step="1" value="16" />
+        <input id="gif-target-size" type="range" min="0" max="100" step="1" value={gifTargetValue.value} />
         <p className="help" data-i18n="gif.targetHelp">0 keeps the original resolution. A limit tries smaller resolutions without removing frames.</p>
         <p id="gif-export-result" className="help" aria-live="polite" />
       </Accordion>
