@@ -45,26 +45,43 @@ CONFIDENCE_GATE = 0.45     # accumulated confidence required to keep tracking
 NCC_GATE = 0.5             # minimum masked correlation for a usable frame
 MASK_RATIO_MIN = 0.35      # reject candidates that collapse the mask
 IDENTITY_PRIOR = 0.02      # small preference for not moving when tied
+FLAT_STD = 6.0             # below this the colour term carries no information
+APPEARANCE_SIDE = 128      # template budget in working pixels
+APPEARANCE_MARGIN = 0.25   # context ring added around the layer box
+APPEARANCE_SEARCH = 0.55   # search radius as a fraction of the template
+APPEARANCE_SCALES = (0.92, 0.96, 1.0, 1.04, 1.08)
+APPEARANCE_ZOOM_MARGIN = 0.04  # extra score a non-unit zoom needs to be believed
+APPEARANCE_MIN_SCORE = 0.4
 
 
 class Frame:
-    """A grayscale frame at full and working resolution."""
+    """A frame at full and working resolution, in grey and colour."""
 
     def __init__(self, path):
-        image = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+        image = cv2.imread(path, cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError("No se pudo leer un frame para el tracking.")
-        self.full = image
-        self.height, self.width = image.shape
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        self.full = gray
+        self.height, self.width = gray.shape
         self.scale = min(1.0, WORK_WIDTH / max(self.width, self.height))
         if self.scale < 1.0:
-            self.small = cv2.resize(
-                image,
-                (max(8, round(self.width * self.scale)), max(8, round(self.height * self.scale))),
-                interpolation=cv2.INTER_AREA,
-            )
+            size = (max(8, round(self.width * self.scale)), max(8, round(self.height * self.scale)))
+            self.small = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+            self.color = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         else:
-            self.small = image.copy()
+            self.small = gray.copy()
+            self.color = image.copy()
+        self._edges = None
+
+    @property
+    def edges(self):
+        """Gradient magnitude. Line art is the only reliable signal on flat skin."""
+        if self._edges is None:
+            gx = cv2.Sobel(self.small, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(self.small, cv2.CV_32F, 0, 1, ksize=3)
+            self._edges = cv2.magnitude(gx, gy)
+        return self._edges
 
 
 def rasterize(layer, width, height):
@@ -295,14 +312,39 @@ def affine_matrix(source: Frame, target: Frame, mask):
 
 
 def identity_correlation(source: Frame, target: Frame, mask_small):
-    """Baseline NCC of the untouched source region against the target."""
+    """Baseline score of the untouched source region against the target."""
     region = cv2.dilate(mask_small, np.ones((25, 25), np.uint8)) > 0
-    return normalized_correlation(source.small, target.small, region)
+    return region_correlation(source.small, source.edges, target, region)
+
+
+def _region_std(image, region):
+    values = image[region]
+    return float(values.std()) if values.size else 0.0
+
+
+def region_correlation(warped, warped_edges, target: Frame, region):
+    """Correlation over the region, falling back to line art on flat skin.
+
+    Flat anime skin has no photometric texture: a mask parked on the background
+    correlates as well as a mask sitting on the object, so every candidate ties
+    and the prior decides. Edges carry the outline and break that tie.
+    """
+    if int(region.sum()) < 64:
+        return -1.0
+    flat = min(_region_std(warped, region), _region_std(target.small, region)) < FLAT_STD
+    edges = normalized_correlation(warped_edges, target.edges, region)
+    if flat:
+        return max(0.0, edges)
+    colour = normalized_correlation(warped, target.small, region)
+    if colour <= -1.0:
+        return -1.0
+    return 0.7 * colour + 0.3 * max(0.0, edges)
 
 
 def evaluate(source: Frame, target: Frame, field_work, mask_small, baseline, prior):
     """Score a candidate field by masked correlation after warping."""
     warped = warp(source.small, field_work, cv2.BORDER_REPLICATE)
+    warped_edges = warp(source.edges, field_work, cv2.BORDER_REPLICATE)
     warped_mask = warp(mask_small, field_work, cv2.BORDER_CONSTANT, 0)
     region = warped_mask > 127
     area = int(region.sum())
@@ -310,7 +352,7 @@ def evaluate(source: Frame, target: Frame, field_work, mask_small, baseline, pri
     if area < 64 or area < original * MASK_RATIO_MIN:
         return None
     region = cv2.dilate(region.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
-    correlation = normalized_correlation(warped, target.small, region)
+    correlation = region_correlation(warped, warped_edges, target, region)
     if correlation <= -1.0:
         return None
     improvement = max(0.0, correlation - baseline)
@@ -422,6 +464,101 @@ def _score_candidate(candidate, following: "Frame"):
     return evaluate(source, following, field_work, mask, source_baseline, prior)
 
 
+def appearance_matrix(previous: "Frame", following: "Frame", layer, center=None):
+    """Locate the layer patch (plus a context ring) in the next frame.
+
+    The flow field follows the dominant motion, which on a static camera is the
+    background. Matching the patch itself gives an absolute position instead of
+    a local velocity, so a flat object that moves on its own still gets found.
+
+    ``center`` (working coordinates) moves the search window: matching the
+    anchor against a later frame needs to look where the object should be now,
+    not where it was in the anchor.
+    """
+    polygon = np.asarray(layer.get("polygon") or [], np.float32).reshape(-1, 2)
+    if len(polygon) < 3:
+        return None
+    scale = previous.scale
+    xs = polygon[:, 0] * scale
+    ys = polygon[:, 1] * scale
+    x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())
+    side = max(x1 - x0, y1 - y0)
+    if side < 8:
+        return None
+    margin = APPEARANCE_MARGIN * side
+    height, width = previous.small.shape
+    bx0 = max(0, int(round(x0 - margin)))
+    by0 = max(0, int(round(y0 - margin)))
+    bx1 = min(width, int(round(x1 + margin)))
+    by1 = min(height, int(round(y1 + margin)))
+    if bx1 - bx0 < 8 or by1 - by0 < 8:
+        return None
+    template = previous.edges[by0:by1, bx0:bx1]
+    th, tw = template.shape[:2]
+    search = int(round(APPEARANCE_SEARCH * max(tw, th)))
+    if center is None:
+        rx0, ry0 = bx0 - search, by0 - search
+    else:
+        # Keep the template anchored on the box, but slide the window so it is
+        # centred on where the object is expected to be.
+        shift_x = int(round(float(center[0]) - (bx0 + tw / 2)))
+        shift_y = int(round(float(center[1]) - (by0 + th / 2)))
+        shift_x = max(-search * 2, min(search * 2, shift_x))
+        shift_y = max(-search * 2, min(search * 2, shift_y))
+        rx0, ry0 = bx0 - search + shift_x, by0 - search + shift_y
+    rx0 = max(0, min(width - 1, rx0))
+    ry0 = max(0, min(height - 1, ry0))
+    rx1 = max(8, min(width, rx0 + tw + 2 * search))
+    ry1 = max(8, min(height, ry0 + th + 2 * search))
+    # Match on gradient magnitude, not colour: the static background inside the
+    # context ring otherwise outvotes the object and the patch never moves.
+    region = following.edges[ry0:ry1, rx0:rx1]
+    factor = min(1.0, APPEARANCE_SIDE / max(tw, th))
+    if factor < 1.0:
+        # Template and search window must be resized together, otherwise the
+        # match is looking for a shrunken patch in a full-size window.
+        template = cv2.resize(template, (max(8, round(tw * factor)), max(8, round(th * factor))),
+                              interpolation=cv2.INTER_AREA)
+        region = cv2.resize(region, (max(8, round((rx1 - rx0) * factor)),
+                                     max(8, round((ry1 - ry0) * factor))),
+                            interpolation=cv2.INTER_AREA)
+        th, tw = template.shape[:2]
+    if region.shape[0] <= th or region.shape[1] <= tw:
+        return None
+
+    best = None
+    neutral = None
+    for zoom in APPEARANCE_SCALES:
+        if zoom == 1.0:
+            probe = template
+        else:
+            probe = cv2.resize(template, (max(8, round(tw * zoom)), max(8, round(th * zoom))),
+                               interpolation=cv2.INTER_AREA)
+        if probe.shape[0] > region.shape[0] or probe.shape[1] > region.shape[1]:
+            continue
+        response = cv2.matchTemplate(region, probe, cv2.TM_CCOEFF_NORMED)
+        _, value, _, location = cv2.minMaxLoc(response)
+        if zoom == 1.0:
+            neutral = (value, zoom, location)
+        if best is None or value > best[0]:
+            best = (value, zoom, location)
+    # A zoomed probe always fits a little better; only believe it when it is
+    # clearly ahead, otherwise scale drift accumulates frame after frame.
+    if best is not None and neutral is not None and best[1] != 1.0:
+        if best[0] < neutral[0] + APPEARANCE_ZOOM_MARGIN:
+            best = neutral
+    if best is None or best[0] < APPEARANCE_MIN_SCORE:
+        return None
+
+    value, zoom, (left, top) = best
+    # Back to working coordinates: p' = zoom * p + r0 + loc / factor - zoom * b
+    matrix = np.array([
+        [zoom, 0.0, rx0 + left / factor - zoom * bx0],
+        [0.0, zoom, ry0 + top / factor - zoom * by0],
+    ], np.float64)
+    return matrix, float(value)
+
+
 def track(request):
     previous = Frame(request["previousPath"])
     following = Frame(request["followingPath"])
@@ -454,6 +591,20 @@ def track(request):
     plans.append(("dense", previous, mask_small, baseline, 0.0, "flow", None, "dense"))
     flows["dense"] = (previous, None)
 
+    # Patch matching: an absolute position that does not depend on the flow
+    # following the background.
+    appearance = appearance_matrix(previous, following, layer)
+    if appearance is not None:
+        matrix, support = appearance
+        appearance_field = field_from_matrix(previous, matrix)
+        plans.append(("appearance", previous, mask_small, baseline,
+                      0.06 + 0.10 * min(1.0, support), "field", appearance_field, None))
+        # Dense residual measured from the matched position: the absolute fix
+        # stops drift, the flow adds the local deformation.
+        plans.append(("appearance-hybrid", previous, mask_small, baseline, 0.12,
+                      "compose", appearance_field, "appearance-hybrid"))
+        flows["appearance-hybrid"] = (previous, appearance_field)
+
     anchor_layer = request.get("anchorLayer")
     anchor_path = request.get("anchorPath")
     if anchor_path and anchor_layer:
@@ -468,41 +619,28 @@ def track(request):
                 anchor_affine = affine_matrix(anchor, following, anchor_mask_small)
                 if anchor_affine is not None:
                     anchor_base = field_from_matrix(anchor, anchor_affine)
-                    plans.append(("anchor-hybrid", anchor, anchor_mask_small, anchor_baseline, 0.08,
-                                  "compose", anchor_base, "anchor-hybrid"))
                     plans.append(("anchor-affine", anchor, anchor_mask_small, anchor_baseline, 0.03,
                                   "field", anchor_base, None))
+                    plans.append(("anchor-hybrid", anchor, anchor_mask_small, anchor_baseline, 0.08,
+                                  "compose", anchor_base, "anchor-hybrid"))
                     flows["anchor-hybrid"] = (anchor, anchor_base)
-                plans.append(("anchor-dense", anchor, anchor_mask_small, anchor_baseline, 0.0,
-                              "flow", None, "anchor-dense"))
-                flows["anchor-dense"] = (anchor, None)
 
-                # Geometric hint: the chained outline tells us where the anchor
-                # region should be, then the dense residual refines it. This
-                # recovers scale/rotation drift without trusting cross-frame
-                # photometry.
-                hint_layer = request.get("hintLayer") or layer
-                similarity = ring_similarity(anchor_layer, hint_layer)
-                if similarity is not None:
-                    guided_base = field_from_matrix(anchor, similarity)
-                    plans.append(("anchor-guided", anchor, anchor_mask_small, anchor_baseline, 0.07,
-                                  "compose", guided_base, "anchor-guided"))
-                    plans.append(("anchor-similarity", anchor, anchor_mask_small, anchor_baseline, 0.04,
-                                  "field", guided_base, None))
-                    flows["anchor-guided"] = (anchor, guided_base)
-
-                # Absolute snap: fit the anchor outline to strong edges in the
-                # target frame. It never accumulates drift because it starts
-                # from the anchor on every call.
-                seed_ring = resample_ring(np.asarray(anchor_layer.get("polygon") or [], np.float32),
-                                          POLYGON_SAMPLES)
-                if len(seed_ring) >= 8:
-                    snap_matrix, snap_support = edge_similarity(following.full, seed_ring)
-                    if snap_matrix is not None and snap_support >= 0.5:
-                        snap_base = field_from_matrix(anchor, snap_matrix)
-                        plans.append(("anchor-snap", anchor, anchor_mask_small, anchor_baseline, 0.05,
-                                      "compose", snap_base, "anchor-snap"))
-                        flows["anchor-snap"] = (anchor, snap_base)
+                # Absolute re-localisation: match the anchor patch in this frame
+                # near where the chain says it should be. Because it starts from
+                # the anchor every time, it cannot accumulate drift.
+                chain = np.asarray(layer.get("polygon") or [], np.float32).reshape(-1, 2)
+                if len(chain) >= 3:
+                    anchored = appearance_matrix(anchor, following, anchor_layer,
+                                                 center=chain.mean(axis=0) * anchor.scale)
+                    if anchored is not None:
+                        matrix, support = anchored
+                        anchored_field = field_from_matrix(anchor, matrix)
+                        plans.append(("anchor-appearance", anchor, anchor_mask_small, anchor_baseline,
+                                      0.08 + 0.12 * min(1.0, support), "field", anchored_field, None))
+                        plans.append(("anchor-appearance-hybrid", anchor, anchor_mask_small,
+                                      anchor_baseline, 0.14, "compose", anchored_field,
+                                      "anchor-appearance-hybrid"))
+                        flows["anchor-appearance-hybrid"] = (anchor, anchored_field)
 
     # Phase 2: the dense residuals, in parallel. Each is an independent DIS pass
     # and OpenCV releases the GIL, so threads give real speedup here.

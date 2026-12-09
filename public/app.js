@@ -26,6 +26,7 @@ const CLASS_OPTIONS = [
 
 const GIF_FRAME_CAP = 300;
 const VIDEO_FRAME_RATE = 24;
+const TRACKING_ANCHOR_REFRESH = 8;
 
 function gifTools() { return window.__censorStationGif || null; }
 
@@ -1676,9 +1677,17 @@ async function propagateSelectedLayer() {
       let previous = item;
       let layer = structuredClone(seed);
       let hint = structuredClone(seed);
+      // The anchor has to travel with the sequence: matching frame 0 against
+      // frame 120 never works, so it is re-seeded every few frames.
+      let anchorTarget = item;
+      let anchorLayer = structuredClone(seed);
       for (const target of path) {
         if (state.tracking.cancel) break;
         currentTarget = target;
+        if (done > 0 && done % TRACKING_ANCHOR_REFRESH === 0) {
+          anchorTarget = previous;
+          anchorLayer = structuredClone(layer);
+        }
         $("tracking-progress-text").textContent = t("tracking.progress", { done, total, frame: target.frameIndex + 1 });
         let result = { tracked: true, layer: structuredClone(layer), confidence: 1 };
         if (method === "motion") {
@@ -1694,8 +1703,8 @@ async function propagateSelectedLayer() {
                 layer,
                 method,
                 confidence: layer.trackingConfidence ?? 1,
-                anchor: item.url,
-                anchorLayer: seed,
+                anchor: anchorTarget.url,
+                anchorLayer,
                 hintLayer: hint,
               }),
             });
