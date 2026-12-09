@@ -9,6 +9,8 @@ const MAX_TILES = 9;
 const NMS_IOU = 0.55;
 const REFINE_THRESHOLD = 0.3;
 const MAX_REFINE_REGIONS = 4;
+const QUADRANT_OVERLAP = 0.2;
+const QUADRANT_MIN_SCORE = 0.15;
 const DEFAULT_MODEL_URL = "https://huggingface.co/negativemeta/censor-station-web-model/resolve/main/nsfw-anime-xl-x1280.onnx";
 const CLASS_NAMES = ["anus", "nipple", "penis", "vagina", "female face", "male face", "pubic hair"];
 
@@ -82,16 +84,28 @@ function intersectionOverSmaller(first, second) {
   return smaller > 0 ? intersection / smaller : 0;
 }
 
+/** A contained box that is a thin slice of the parent is an artifact, not a new part. */
+function isSliverOf(small, large) {
+  const widthRatio = small[2] / large[2];
+  const heightRatio = small[3] / large[3];
+  return Math.min(widthRatio, heightRatio) < 0.55 && Math.max(widthRatio, heightRatio) > 0.8;
+}
+
 /** Drop duplicate boxes coming from overlapping tiles, keeping the best score. */
 export function nonMaxSuppress(detections, iouThreshold = NMS_IOU) {
   const kept = [];
   for (const detection of [...detections].sort((first, second) => second.score - first.score)) {
-    const duplicate = kept.some((other) => other.class === detection.class
-      && (intersectionOverUnion(other.box, detection.box) >= iouThreshold
-        // Containment only means "same object" when both boxes are comparable:
-        // a small box inside a big one may be a different, partly hidden part.
-        || (intersectionOverSmaller(other.box, detection.box) >= 0.8
-          && Math.min(other.box[2] * other.box[3], detection.box[2] * detection.box[3]) >= Math.max(other.box[2] * other.box[3], detection.box[2] * detection.box[3]) * 0.4)));
+    const duplicate = kept.some((other) => {
+      if (other.class !== detection.class) return false;
+      if (intersectionOverUnion(other.box, detection.box) >= iouThreshold) return true;
+      if (intersectionOverSmaller(other.box, detection.box) < 0.8) return false;
+      const smaller = other.box[2] * other.box[3] <= detection.box[2] * detection.box[3] ? other.box : detection.box;
+      const larger = smaller === other.box ? detection.box : other.box;
+      // Containment only means "same object" when both boxes are comparable or the
+      // small one is just a slice: a compact small box inside a big one may be a
+      // different, partly hidden part.
+      return smaller[2] * smaller[3] >= larger[2] * larger[3] * 0.33 || isSliverOf(smaller, larger);
+    });
     if (!duplicate) kept.push(detection);
   }
   return kept;
@@ -131,6 +145,25 @@ export function planRefineRegions(detections, width, height, maxRegions = MAX_RE
     const top = Math.max(0, Math.floor(y));
     return { x: left, y: top, w: Math.max(1, Math.min(width, Math.ceil(x + w)) - left), h: Math.max(1, Math.min(height, Math.ceil(y + h)) - top) };
   }).filter((region) => region.w * region.h < width * height * 0.8);
+}
+
+/** Quadrants with a small overlap, magnified: the last resort for a hidden part. */
+export function planQuadrants(width, height, overlap = QUADRANT_OVERLAP) {
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
+  const padX = halfWidth * overlap;
+  const padY = halfHeight * overlap;
+  const regions = [];
+  for (let row = 0; row < 2; row++) {
+    for (let column = 0; column < 2; column++) {
+      const x = Math.max(0, Math.floor(column * halfWidth - padX));
+      const y = Math.max(0, Math.floor(row * halfHeight - padY));
+      const right = Math.min(width, Math.ceil((column + 1) * halfWidth + padX));
+      const bottom = Math.min(height, Math.ceil((row + 1) * halfHeight + padY));
+      regions.push({ x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) });
+    }
+  }
+  return regions;
 }
 
 function preprocess(image, region = null, mirror = false) {
@@ -438,35 +471,40 @@ export function createWebDetector() {
     unload() {
       return unloadSession();
     },
-    async detect(image, { threshold = 0.85, classes = [], maskThreshold = 0.58, detailed = false, diagnostics = false } = {}) {
+    async detect(image, { threshold = 0.85, classes = [], maskThreshold = 0.58, detailed = false, aggressive = false, diagnostics = false } = {}) {
       const { ort, session } = await loadSession();
       const width = image.naturalWidth || image.width;
       const height = image.naturalHeight || image.height;
       const regions = detailed ? planTiles(width, height) : [{ x: 0, y: 0, w: width, h: height }];
       const detections = [];
       const topScores = [];
-      for (const region of regions) {
-        const meta = preprocess(image, region);
+      const runRegion = async (region, regionThreshold, mirror = false) => {
+        const meta = preprocess(image, region, mirror);
         const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
         const outputs = await session.run({ [session.inputNames[0]]: input });
-        detections.push(...decodeDetections(outputs, meta, threshold, classes, clamp(maskThreshold, 0.45, 0.9)));
+        const found = decodeDetections(outputs, meta, regionThreshold, classes, clamp(maskThreshold, 0.45, 0.9));
         if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
-      }
+        return mirror ? mirrorDetections(found, region) : found;
+      };
+      for (const region of regions) detections.push(...await runRegion(region, threshold));
       let merged = nonMaxSuppress(detections);
       let refined = 0;
+      let quadrants = 0;
       if (detailed) {
         // Zoom around confident detections: a partly hidden part next to a clear
         // one scores much better when it fills the model input.
         for (const region of planRefineRegions(merged, width, height)) {
-          for (const mirror of [false, true]) {
-            const meta = preprocess(image, region, mirror);
-            const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
-            const outputs = await session.run({ [session.inputNames[0]]: input });
-            const extra = decodeDetections(outputs, meta, REFINE_THRESHOLD, classes, clamp(maskThreshold, 0.45, 0.9));
-            merged = merged.concat(mirror ? mirrorDetections(extra, region) : extra);
-            if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
-          }
+          for (const mirror of [false, true]) merged = merged.concat(await runRegion(region, REFINE_THRESHOLD, mirror));
           refined += 1;
+        }
+        merged = nonMaxSuppress(merged);
+      }
+      if (aggressive) {
+        // Last resort: magnified quadrants, mirrored too. Recovers parts hidden by
+        // hair or cloth that the tight zoom misses, at the cost of more noise.
+        for (const region of planQuadrants(width, height)) {
+          for (const mirror of [false, true]) merged = merged.concat(await runRegion(region, Math.max(threshold, QUADRANT_MIN_SCORE), mirror));
+          quadrants += 1;
         }
         merged = nonMaxSuppress(merged);
       }
@@ -474,6 +512,7 @@ export function createWebDetector() {
         runtime,
         tiles: regions.length,
         refined,
+        quadrants,
         detections: merged,
         report: diagnostics ? merged.map((detection) => ({ class: detection.class, score: Number(detection.score.toFixed(3)), points: detection.polygon.length, fallback: Boolean(detection.maskFallback) })) : [],
         topScores: topScores.sort((first, second) => second.score - first.score).slice(0, 8),

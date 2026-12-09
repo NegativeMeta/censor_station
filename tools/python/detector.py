@@ -17,6 +17,8 @@ MAX_TILES = 9
 NMS_IOU = 0.55
 REFINE_THRESHOLD = 0.3
 MAX_REFINE_REGIONS = 4
+QUADRANT_OVERLAP = 0.2
+QUADRANT_MIN_SCORE = 0.15
 
 
 def normalize(value: object) -> str:
@@ -74,6 +76,13 @@ def _intersection_area(first: list[float], second: list[float]) -> float:
     return max(0.0, right - left) * max(0.0, bottom - top)
 
 
+def _is_sliver_of(small: list[float], large: list[float]) -> bool:
+    """A contained box that is a thin slice of the parent is an artifact, not a new part."""
+    width_ratio = small[2] / large[2] if large[2] else 0
+    height_ratio = small[3] / large[3] if large[3] else 0
+    return min(width_ratio, height_ratio) < 0.55 and max(width_ratio, height_ratio) > 0.8
+
+
 def _non_max_suppress(detections: list[dict[str, object]], iou_threshold: float = NMS_IOU) -> list[dict[str, object]]:
     """Drop duplicates coming from overlapping tiles, keeping the best score."""
     kept: list[dict[str, object]] = []
@@ -88,9 +97,16 @@ def _non_max_suppress(detections: list[dict[str, object]], iou_threshold: float 
             union = box[2] * box[3] + other_box[2] * other_box[3] - intersection
             smaller = min(box[2] * box[3], other_box[2] * other_box[3])
             larger = max(box[2] * box[3], other_box[2] * other_box[3])
-            # Containment only means "same object" when both boxes are comparable:
-            # a small box inside a big one may be a different, partly hidden part.
-            if (union > 0 and intersection / union >= iou_threshold) or (smaller > 0 and intersection / smaller >= 0.8 and smaller >= larger * 0.4):
+            if union > 0 and intersection / union >= iou_threshold:
+                duplicate = True
+                break
+            if smaller <= 0 or intersection / smaller < 0.8:
+                continue
+            # Containment only means "same object" when both boxes are comparable or the
+            # small one is just a slice: a compact small box inside a big one may be a
+            # different, partly hidden part.
+            small_box, large_box = (box, other_box) if box[2] * box[3] <= other_box[2] * other_box[3] else (other_box, box)
+            if smaller >= larger * 0.33 or _is_sliver_of(small_box, large_box):
                 duplicate = True
                 break
         if not duplicate:
@@ -171,6 +187,23 @@ def plan_refine_regions(detections: list[dict[str, object]], width: int, height:
     return regions
 
 
+def plan_quadrants(width: int, height: int, overlap: float = QUADRANT_OVERLAP) -> list[dict[str, int]]:
+    """Quadrants with a small overlap, magnified: the last resort for a hidden part."""
+    half_width = width / 2
+    half_height = height / 2
+    pad_x = half_width * overlap
+    pad_y = half_height * overlap
+    regions: list[dict[str, int]] = []
+    for row in range(2):
+        for column in range(2):
+            x = max(0, math.floor(column * half_width - pad_x))
+            y = max(0, math.floor(row * half_height - pad_y))
+            right = min(width, math.ceil((column + 1) * half_width + pad_x))
+            bottom = min(height, math.ceil((row + 1) * half_height + pad_y))
+            regions.append({"x": x, "y": y, "w": max(1, right - x), "h": max(1, bottom - y)})
+    return regions
+
+
 def _mirror_detections(detections: list[dict[str, object]], region: dict[str, int]) -> list[dict[str, object]]:
     axis = region["x"] * 2 + region["w"]
     return [{
@@ -185,6 +218,7 @@ def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
     threshold = max(0.01, min(0.99, float(request.get("threshold", 0.5))))
     requested_classes = {normalize(value) for value in request.get("classes", []) if normalize(value)}
     detailed = bool(request.get("detailed"))
+    aggressive = bool(request.get("aggressive"))
     if not detailed:
         with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
             predictions = model.predict(source=image_path, conf=threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
@@ -221,4 +255,21 @@ def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
                     detections.extend(_mirror_detections(found, region) if mirror else found)
                 finally:
                     Path(handle.name).unlink(missing_ok=True)
+        if aggressive:
+            # Last resort: magnified quadrants, mirrored too. Recovers parts hidden by
+            # hair or cloth that the tight zoom misses, at the cost of more noise.
+            quadrant_threshold = max(threshold, QUADRANT_MIN_SCORE)
+            for region in plan_quadrants(width, height):
+                crop = image.crop((region["x"], region["y"], region["x"] + region["w"], region["y"] + region["h"]))
+                for mirror in (False, True):
+                    handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+                    handle.close()
+                    try:
+                        (crop.transpose(Image.FLIP_LEFT_RIGHT) if mirror else crop).save(handle.name)
+                        with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
+                            predictions = model.predict(source=handle.name, conf=quadrant_threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+                        found = _collect(predictions, requested_classes, region["x"], region["y"])
+                        detections.extend(_mirror_detections(found, region) if mirror else found)
+                    finally:
+                        Path(handle.name).unlink(missing_ok=True)
     return _non_max_suppress(detections)

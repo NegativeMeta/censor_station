@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, maskThresholdValue, maskInsetValue, gifTargetValue, trackingSummary } from "../signals.js";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue, trackingSummary } from "../signals.js";
 
 // Preact rewrites a range input's value whenever the rendered value differs from
 // the DOM one, which snapped sliders back mid-drag. Binding each slider to the
@@ -78,8 +78,9 @@ export function SettingsPanel() {
         <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">{thresholdValue.value}</output></div>
         <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
         <p className="help" data-i18n="controls.thresholdHelp">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</p>
-        <label className="global-toggle"><input id="detailed-detection" type="checkbox" /><span className="field-label" data-i18n="controls.detailed">Análisis detallado (más lento)</span></label>
-        <p className="help" data-i18n="controls.detailedHelp">Divide la imagen en mosaicos para detectar zonas pequeñas o semitapadas. Tarda más y consume más GPU.</p>
+        <div className="field-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><output id="scan-level-value">{scanLevelLabel.value}</output></div>
+        <input id="scan-level" type="range" min="1" max="3" step="1" value={sliderNumber(scanLevelValue, 2)} />
+        <p className="help" data-i18n="controls.scanLevelHelp">1 = una pasada, rápido. 2 = mosaicos y zoom, equilibrado. 3 = añade barrido por cuadrantes, lo más agresivo (más lento y con más falsos positivos).</p>
         <div hidden>
           <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
           <input id="mask-threshold" type="range" min="45" max="90" value={sliderNumber(maskThresholdValue, 90)} />

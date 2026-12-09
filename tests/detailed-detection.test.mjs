@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mirrorDetections, nonMaxSuppress, planRefineRegions, planTiles } from "../src/webDetector.js";
+import { mirrorDetections, nonMaxSuppress, planQuadrants, planRefineRegions, planTiles } from "../src/webDetector.js";
 
 test("planTiles splits large images into overlapping tiles", () => {
   const tiles = planTiles(1280, 1280);
@@ -78,4 +78,52 @@ test("planRefineRegions merges nearby detections into one zoom", () => {
     { class: "penis", score: 0.2, box: [510, 500, 90, 70] },
   ], 1024, 1024);
   assert.equal(regions.length, 1);
+});
+
+test("planQuadrants returns four overlapping magnified quadrants", () => {
+  const regions = planQuadrants(511, 526);
+  assert.equal(regions.length, 4);
+  for (const region of regions) {
+    assert.ok(region.x >= 0 && region.y >= 0);
+    assert.ok(region.x + region.w <= 511 && region.y + region.h <= 526);
+    // Each quadrant is about half the image, so upscaling it doubles the pixels.
+    assert.ok(region.w > 255 && region.h > 263);
+  }
+  // Neighbours overlap instead of sharing a hard seam.
+  assert.ok(regions[0].x + regions[0].w > regions[1].x);
+  assert.ok(regions[0].y + regions[0].h > regions[2].y);
+});
+
+test("planQuadrants covers the whole frame", () => {
+  const regions = planQuadrants(1920, 1080);
+  assert.equal(regions[0].x, 0);
+  assert.equal(regions[0].y, 0);
+  const last = regions[3];
+  assert.equal(last.x + last.w, 1920);
+  assert.equal(last.y + last.h, 1080);
+});
+
+test("nonMaxSuppress merges a thin slice contained in the same object", () => {
+  const kept = nonMaxSuppress([
+    { class: "penis", score: 0.96, box: [284, 277, 134, 116] },
+    { class: "penis", score: 0.62, box: [274, 277, 143, 38] },
+  ]);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].score, 0.96);
+});
+
+test("nonMaxSuppress keeps a compact part beside a thin one", () => {
+  const kept = nonMaxSuppress([
+    { class: "penis", score: 0.96, box: [284, 277, 134, 116] },
+    { class: "penis", score: 0.28, box: [71, 259, 113, 124] },
+  ]);
+  assert.equal(kept.length, 2);
+});
+
+test("nonMaxSuppress merges a sub-box that covers a third of the same object", () => {
+  const kept = nonMaxSuppress([
+    { class: "penis", score: 0.955, box: [44, 225, 142, 179] },
+    { class: "penis", score: 0.906, box: [44, 306, 91, 99] },
+  ]);
+  assert.equal(kept.length, 1);
 });

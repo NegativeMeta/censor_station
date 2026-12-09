@@ -42,6 +42,7 @@ async function detect(request, response) {
       threshold: clamp(payload.threshold, 0.01, 0.99, 0.85),
       classes: Array.isArray(payload.classes) ? payload.classes : [],
       detailed: Boolean(payload.detailed),
+      aggressive: Boolean(payload.aggressive),
     }));
     sendJson(response, 200, { ok: true, detections: result.detections || [] });
   } catch (error) {

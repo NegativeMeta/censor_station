@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   maskThreshold: 90,
   maskInset: 1,
   gifTargetSize: 16,
-  detailedDetection: false,
+  scanLevel: 2,
   classes: {
     vagina: true,
     penis: true,
@@ -124,7 +124,7 @@ export function normalizeSettings(raw = {}) {
     maskThreshold: asNumber(source.maskThreshold, 45, 90, DEFAULT_SETTINGS.maskThreshold),
     maskInset: asNumber(source.maskInset, 0, 4, DEFAULT_SETTINGS.maskInset),
     gifTargetSize: asNumber(source.gifTargetSize, 0, 100, DEFAULT_SETTINGS.gifTargetSize),
-    detailedDetection: typeof source.detailedDetection === "boolean" ? source.detailedDetection : DEFAULT_SETTINGS.detailedDetection,
+    scanLevel: asNumber(source.scanLevel, 1, 3, source.detailedDetection ? 2 : DEFAULT_SETTINGS.scanLevel),
     classes: Object.fromEntries(CLASS_VALUES.map((value) => [
       value,
       typeof classes[value] === "boolean" ? classes[value] : DEFAULT_SETTINGS.classes[value],

@@ -1882,6 +1882,10 @@ $("global-enabled").addEventListener("change", (event) => {
 });
 $("brush-size").addEventListener("input", (event) => { setUiSignal("brushSizeValue", `${event.target.value} px`); });
 $("threshold").addEventListener("input", (event) => { setUiSignal("thresholdValue", `${event.target.value}%`); });
+$("scan-level")?.addEventListener("input", (event) => {
+  setUiSignal("scanLevelValue", Number(event.target.value));
+  setUiSignal("scanLevelLabel", t(`scan.${event.target.value}`));
+});
 $("mask-threshold").addEventListener("input", (event) => { setUiSignal("maskThresholdValue", `${event.target.value}%`); });
 $("mask-inset").addEventListener("input", (event) => {
   const value = Number(event.target.value);
@@ -2471,13 +2475,15 @@ async function detectAll() {
 async function fetchDetections(image, { threshold, maskThreshold, classes } = {}) {
   const blob = await new Promise((resolve) => canvasToBlob(image, resolve));
   const dataUrl = await blobToDataUrl(blob);
-  const detailed = Boolean($("detailed-detection")?.checked);
+  const scanLevel = Number($("scan-level")?.value) || 2;
+  const detailed = scanLevel >= 2;
+  const aggressive = scanLevel >= 3;
   let result;
   const webDetector = window.__censorStationWebDetector;
   if (webDetector?.isAvailable()) {
     try {
-      const output = await webDetector.detect(image, { threshold, classes, maskThreshold, detailed, diagnostics: detailed });
-      if (detailed && output.topScores?.length) console.info(`[CensorStation] ${output.tiles} tiles · ${output.refined} zoom · ${output.detections.length} capas:`, output.report, "· crudas:", output.topScores);
+      const output = await webDetector.detect(image, { threshold, classes, maskThreshold, detailed, aggressive, diagnostics: detailed });
+      if (detailed && output.topScores?.length) console.info(`[CensorStation] ${output.tiles} tiles · ${output.refined} zoom · ${output.quadrants} cuadrantes · ${output.detections.length} capas:`, output.report, "· crudas:", output.topScores);
       result = { ok: true, detections: output.detections };
     } catch (webError) {
       console.warn("Browser detector unavailable; falling back to the local server.", webError);
@@ -2485,7 +2491,7 @@ async function fetchDetections(image, { threshold, maskThreshold, classes } = {}
   }
   if (!result) {
     if (isWebMode()) throw new Error("El detector del navegador no pudo cargar el modelo ONNX. Revisa la conexión o el modelo configurado.");
-    const response = await fetch(apiUrl("/api/detect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes, detailed }) });
+    const response = await fetch(apiUrl("/api/detect"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl, mime: blob.type, threshold, classes, detailed, aggressive }) });
     result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.message || result.hint || "Detector no disponible.");
   }
@@ -2909,7 +2915,7 @@ function collectSettings() {
     maskThreshold: value("mask-threshold"),
     maskInset: value("mask-inset"),
     gifTargetSize: value("gif-target-size"),
-    detailedDetection: Boolean($("detailed-detection")?.checked),
+    scanLevel: value("scan-level"),
     classes: Object.fromEntries(CLASS_OPTIONS.map(({ value: key, enabled }) => [key, Boolean(enabled)])),
     tracking: {
       direction: $("tracking-direction").value,
@@ -2943,7 +2949,9 @@ function applyStoredSettings() {
   setValue("mask-threshold", settings.maskThreshold);
   setValue("mask-inset", settings.maskInset);
   setValue("gif-target-size", settings.gifTargetSize);
-  if ($("detailed-detection")) $("detailed-detection").checked = settings.detailedDetection;
+  setValue("scan-level", settings.scanLevel);
+  setUiSignal("scanLevelValue", settings.scanLevel);
+  setUiSignal("scanLevelLabel", t(`scan.${settings.scanLevel}`));
   setValue("tracking-direction", settings.tracking.direction);
   setValue("tracking-method", settings.tracking.method);
   $("tracking-snap").checked = settings.tracking.snap;
@@ -2966,5 +2974,6 @@ applyStoredSettings();
 applyLanguage();
 syncControls();
 document.addEventListener("change", persistSettings);
+document.addEventListener("input", (event) => { if (event.target?.id === "scan-level") persistSettings(); });
 window.addEventListener("pagehide", persistSettings);
 window.__censorStationState = state;
