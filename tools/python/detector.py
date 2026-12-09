@@ -19,6 +19,9 @@ REFINE_THRESHOLD = 0.3
 MAX_REFINE_REGIONS = 4
 QUADRANT_OVERLAP = 0.2
 QUADRANT_MIN_SCORE = 0.15
+# Below this score the segmentation only covers the visible sliver of a hidden
+# part, so the whole box gets censored instead of just that sliver.
+MASK_BOX_SCORE = 0.5
 
 
 def normalize(value: object) -> str:
@@ -134,8 +137,10 @@ def _collect(predictions: list[Any], requested_classes: set[str], offset_x: int 
             width = max(1, int(round(x2 - x1)))
             height = max(1, int(round(y2 - y1)))
             polygon = [[max(0, int(round(point[0]))) + offset_x, max(0, int(round(point[1]))) + offset_y] for point in polygons[index].tolist()]
-            # A weak mask (e.g. a half-hidden part) must never leave the region uncensored.
-            fallback = len(polygon) < 3
+            # A weak mask (e.g. a half-hidden part) must never leave the region uncensored:
+            # below MASK_BOX_SCORE the segmentation only covers the visible sliver, so the
+            # whole box is censored instead.
+            fallback = len(polygon) < 3 or float(score) < MASK_BOX_SCORE
             if fallback:
                 polygon = [[left, top], [left + width, top], [left + width, top + height], [left, top + height]]
             detections.append({

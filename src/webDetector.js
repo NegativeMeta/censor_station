@@ -11,6 +11,9 @@ const REFINE_THRESHOLD = 0.3;
 const MAX_REFINE_REGIONS = 4;
 const QUADRANT_OVERLAP = 0.2;
 const QUADRANT_MIN_SCORE = 0.15;
+// Below this score the segmentation only covers the visible sliver of a hidden
+// part, so the whole box gets censored instead of just that sliver.
+const MASK_BOX_SCORE = 0.5;
 const DEFAULT_MODEL_URL = "https://huggingface.co/negativemeta/censor-station-web-model/resolve/main/nsfw-anime-xl-x1280.onnx";
 const CLASS_NAMES = ["anus", "nipple", "penis", "vagina", "female face", "male face", "pubic hair"];
 
@@ -374,6 +377,13 @@ export function mirrorDetections(detections, region) {
   }));
 }
 
+/** Below MASK_BOX_SCORE the segmentation only covers the visible sliver of a hidden
+ *  part, so the whole box is censored instead of just that sliver. */
+export function resolveMask(score, polygon, box) {
+  const useBox = polygon.length < 3 || score < MASK_BOX_SCORE;
+  return { polygon: useBox ? rectanglePolygon(box) : polygon, maskFallback: useBox };
+}
+
 function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.58) {
   const rows = outputs.output0?.data || outputs[0]?.data;
   const proto = outputs.output1?.data || outputs[1]?.data;
@@ -397,8 +407,8 @@ function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.5
     const box = [x, y, Math.max(1, right - x), Math.max(1, bottom - y)];
     const coefficients = rows.slice(offset + 6, offset + OUTPUT_ROW_SIZE);
     const polygon = decodePolygon(proto, coefficients, rawBox, meta, maskThreshold);
-    // A weak mask (e.g. a half-hidden part) must never leave the region uncensored.
-    detections.push({ class: className, score, box, polygon: polygon.length >= 3 ? polygon : rectanglePolygon(box), maskFallback: polygon.length < 3 });
+    const mask = resolveMask(score, polygon, box);
+    detections.push({ class: className, score, box, polygon: mask.polygon, maskFallback: mask.maskFallback });
   }
   return detections;
 }

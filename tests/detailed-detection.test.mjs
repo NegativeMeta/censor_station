@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mirrorDetections, nonMaxSuppress, planQuadrants, planRefineRegions, planTiles } from "../src/webDetector.js";
+import { mirrorDetections, nonMaxSuppress, planQuadrants, planRefineRegions, planTiles, resolveMask } from "../src/webDetector.js";
 
 test("planTiles splits large images into overlapping tiles", () => {
   const tiles = planTiles(1280, 1280);
@@ -126,4 +126,26 @@ test("nonMaxSuppress merges a sub-box that covers a third of the same object", (
     { class: "penis", score: 0.906, box: [44, 306, 91, 99] },
   ]);
   assert.equal(kept.length, 1);
+});
+
+test("resolveMask censors the whole box when the score is weak", () => {
+  // The real case: a penis half hidden by hair scores 0.28 and its segmentation
+  // only covers the visible sliver, leaving the rest of the object clear.
+  const sliver = [[80, 270], [150, 272], [150, 300], [80, 298]];
+  const mask = resolveMask(0.28, sliver, [71, 261, 111, 122]);
+  assert.equal(mask.maskFallback, true);
+  assert.deepEqual(mask.polygon, [[71, 261], [182, 261], [182, 383], [71, 383]]);
+});
+
+test("resolveMask keeps the segmentation when the score is strong", () => {
+  const shape = [[288, 279], [400, 300], [410, 380], [290, 392]];
+  const mask = resolveMask(0.91, shape, [287, 278, 131, 115]);
+  assert.equal(mask.maskFallback, false);
+  assert.equal(mask.polygon, shape);
+});
+
+test("resolveMask falls back to the box when the polygon is empty", () => {
+  const mask = resolveMask(0.93, [], [10, 20, 30, 40]);
+  assert.equal(mask.maskFallback, true);
+  assert.equal(mask.polygon.length, 4);
 });
