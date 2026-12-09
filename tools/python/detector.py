@@ -15,6 +15,8 @@ TILE_TARGET_SIDE = 900
 TILE_OVERLAP = 0.25
 MAX_TILES = 9
 NMS_IOU = 0.55
+REFINE_THRESHOLD = 0.3
+MAX_REFINE_REGIONS = 4
 
 
 def normalize(value: object) -> str:
@@ -119,6 +121,45 @@ def _collect(predictions: list[Any], requested_classes: set[str], offset_x: int 
     return detections
 
 
+def _expand_box(box: list[float], margin: float) -> list[float]:
+    grow_x = max(box[2] * margin, 32)
+    grow_y = max(box[3] * margin, 32)
+    return [box[0] - grow_x, box[1] - grow_y, box[2] + grow_x * 2, box[3] + grow_y * 2]
+
+
+def _boxes_overlap(first: list[float], second: list[float]) -> bool:
+    return (first[0] < second[0] + second[2] and second[0] < first[0] + first[2]
+            and first[1] < second[1] + second[3] and second[1] < first[1] + first[3])
+
+
+def plan_refine_regions(detections: list[dict[str, object]], width: int, height: int, max_regions: int = MAX_REFINE_REGIONS) -> list[dict[str, int]]:
+    """Zoom regions around confident detections, so a nearby half-hidden part is seen bigger."""
+    groups: list[list[float]] = []
+    for detection in sorted(detections, key=lambda entry: float(entry["score"]), reverse=True):
+        box = detection["box"]
+        padded = _expand_box(box, 0.5)
+        target = next((group for group in groups if _boxes_overlap(_expand_box(group, 0.5), padded)), None)
+        if target is None:
+            if len(groups) < max_regions:
+                groups.append([float(value) for value in box])
+            continue
+        right = max(target[0] + target[2], box[0] + box[2])
+        bottom = max(target[1] + target[3], box[1] + box[3])
+        target[0] = min(target[0], box[0])
+        target[1] = min(target[1], box[1])
+        target[2] = right - target[0]
+        target[3] = bottom - target[1]
+    regions: list[dict[str, int]] = []
+    for group in groups:
+        x, y, w, h = _expand_box(group, 0.4)
+        left = max(0, math.floor(x))
+        top = max(0, math.floor(y))
+        region = {"x": left, "y": top, "w": max(1, min(width, math.ceil(x + w)) - left), "h": max(1, min(height, math.ceil(y + h)) - top)}
+        if region["w"] * region["h"] < width * height * 0.8:
+            regions.append(region)
+    return regions
+
+
 def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
     image_path = request["imagePath"]
     threshold = max(0.01, min(0.99, float(request.get("threshold", 0.5))))
@@ -143,6 +184,18 @@ def predict(model: Any, request: dict[str, Any]) -> list[dict[str, object]]:
                 with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
                     predictions = model.predict(source=handle.name, conf=threshold, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
                 detections.extend(_collect(predictions, requested_classes, tile["x"], tile["y"]))
+            finally:
+                Path(handle.name).unlink(missing_ok=True)
+        # Zoom around confident detections so a nearby half-hidden part is seen bigger.
+        for region in plan_refine_regions(_non_max_suppress(detections), width, height):
+            crop = image.crop((region["x"], region["y"], region["x"] + region["w"], region["y"] + region["h"]))
+            handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+            handle.close()
+            try:
+                crop.save(handle.name)
+                with contextlib.redirect_stdout(sys.stderr), contextlib.redirect_stderr(sys.stderr):
+                    predictions = model.predict(source=handle.name, conf=REFINE_THRESHOLD, iou=0.45, imgsz=detector_image_size(), retina_masks=True, verbose=False)
+                detections.extend(_collect(predictions, requested_classes, region["x"], region["y"]))
             finally:
                 Path(handle.name).unlink(missing_ok=True)
     return _non_max_suppress(detections)

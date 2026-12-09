@@ -7,6 +7,8 @@ const TILE_TARGET_SIDE = 900;
 const TILE_OVERLAP = 0.25;
 const MAX_TILES = 9;
 const NMS_IOU = 0.55;
+const REFINE_THRESHOLD = 0.3;
+const MAX_REFINE_REGIONS = 4;
 const DEFAULT_MODEL_URL = "https://huggingface.co/negativemeta/censor-station-web-model/resolve/main/nsfw-anime-xl-x1280.onnx";
 const CLASS_NAMES = ["anus", "nipple", "penis", "vagina", "female face", "male face", "pubic hair"];
 
@@ -90,6 +92,42 @@ export function nonMaxSuppress(detections, iouThreshold = NMS_IOU) {
     if (!duplicate) kept.push(detection);
   }
   return kept;
+}
+
+function expandBox(box, margin) {
+  const growX = Math.max(box[2] * margin, 32);
+  const growY = Math.max(box[3] * margin, 32);
+  return [box[0] - growX, box[1] - growY, box[2] + growX * 2, box[3] + growY * 2];
+}
+
+function boxesOverlap(first, second) {
+  return first[0] < second[0] + second[2] && second[0] < first[0] + first[2]
+    && first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
+}
+
+/** Zoom regions around confident detections, so a nearby half-hidden part is seen bigger. */
+export function planRefineRegions(detections, width, height, maxRegions = MAX_REFINE_REGIONS) {
+  const groups = [];
+  for (const { box } of [...detections].sort((first, second) => second.score - first.score)) {
+    const padded = expandBox(box, 0.5);
+    const target = groups.find((group) => boxesOverlap(expandBox(group, 0.5), padded));
+    if (!target) {
+      if (groups.length < maxRegions) groups.push([...box]);
+      continue;
+    }
+    const right = Math.max(target[0] + target[2], box[0] + box[2]);
+    const bottom = Math.max(target[1] + target[3], box[1] + box[3]);
+    target[0] = Math.min(target[0], box[0]);
+    target[1] = Math.min(target[1], box[1]);
+    target[2] = right - target[0];
+    target[3] = bottom - target[1];
+  }
+  return groups.map((group) => {
+    const [x, y, w, h] = expandBox(group, 0.4);
+    const left = Math.max(0, Math.floor(x));
+    const top = Math.max(0, Math.floor(y));
+    return { x: left, y: top, w: Math.max(1, Math.min(width, Math.ceil(x + w)) - left), h: Math.max(1, Math.min(height, Math.ceil(y + h)) - top) };
+  }).filter((region) => region.w * region.h < width * height * 0.8);
 }
 
 function preprocess(image, region = null) {
@@ -390,10 +428,26 @@ export function createWebDetector() {
         detections.push(...decodeDetections(outputs, meta, threshold, classes, clamp(maskThreshold, 0.45, 0.9)));
         if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
       }
+      let merged = nonMaxSuppress(detections);
+      let refined = 0;
+      if (detailed) {
+        // Zoom around confident detections: a partly hidden part next to a clear
+        // one scores much better when it fills the model input.
+        for (const region of planRefineRegions(merged, width, height)) {
+          const meta = preprocess(image, region);
+          const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+          const outputs = await session.run({ [session.inputNames[0]]: input });
+          merged = merged.concat(decodeDetections(outputs, meta, REFINE_THRESHOLD, classes, clamp(maskThreshold, 0.45, 0.9)));
+          if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
+          refined += 1;
+        }
+        merged = nonMaxSuppress(merged);
+      }
       return {
         runtime,
         tiles: regions.length,
-        detections: nonMaxSuppress(detections),
+        refined,
+        detections: merged,
         topScores: topScores.sort((first, second) => second.score - first.score).slice(0, 8),
       };
     },

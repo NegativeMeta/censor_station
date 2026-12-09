@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nonMaxSuppress, planTiles } from "../src/webDetector.js";
+import { nonMaxSuppress, planRefineRegions, planTiles } from "../src/webDetector.js";
 
 test("planTiles splits large images into overlapping tiles", () => {
   const tiles = planTiles(1280, 1280);
@@ -41,4 +41,25 @@ test("nonMaxSuppress also drops a box contained in a bigger one", () => {
   ]);
   assert.equal(kept.length, 1);
   assert.equal(kept[0].score, 0.5);
+});
+
+test("planRefineRegions zooms around detections and stays inside the image", () => {
+  const regions = planRefineRegions([
+    { class: "penis", score: 0.9, box: [480, 460, 100, 80] },
+    { class: "vagina", score: 0.5, box: [470, 660, 90, 90] },
+  ], 1024, 1024);
+  assert.equal(regions.length, 2);
+  for (const region of regions) {
+    assert.ok(region.x >= 0 && region.y >= 0);
+    assert.ok(region.x + region.w <= 1024 && region.y + region.h <= 1024);
+    assert.ok(region.w > 100 && region.h > 100);
+  }
+});
+
+test("planRefineRegions merges nearby detections into one zoom", () => {
+  const regions = planRefineRegions([
+    { class: "penis", score: 0.9, box: [480, 460, 100, 80] },
+    { class: "penis", score: 0.2, box: [510, 500, 90, 70] },
+  ], 1024, 1024);
+  assert.equal(regions.length, 1);
 });

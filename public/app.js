@@ -2477,7 +2477,7 @@ async function fetchDetections(image, { threshold, maskThreshold, classes } = {}
   if (webDetector?.isAvailable()) {
     try {
       const output = await webDetector.detect(image, { threshold, classes, maskThreshold, detailed, diagnostics: detailed });
-      if (detailed && output.topScores?.length) console.info(`[CensorStation] ${output.tiles} tiles · puntuaciones crudas más altas:`, output.topScores);
+      if (detailed && output.topScores?.length) console.info(`[CensorStation] ${output.tiles} tiles · ${output.refined} zoom · puntuaciones crudas más altas:`, output.topScores);
       result = { ok: true, detections: output.detections };
     } catch (webError) {
       console.warn("Browser detector unavailable; falling back to the local server.", webError);
