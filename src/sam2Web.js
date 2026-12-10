@@ -17,9 +17,15 @@ const MODEL_ROOT = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX
 // back with zeroed IoU scores and int8 dies inside DequantizeLinear. int8 stays
 // as the fallback for machines without shader-f16, where it has to run on wasm.
 const VARIANTS = [
-  { encoder: "vision_encoder_fp16", decoder: "prompt_encoder_mask_decoder_fp16", providers: ["webgpu"] },
+  // shader-f16 is not universal. Without it Dawn still returns an adapter and
+  // ORT still builds the session, then dies compiling the first pipeline.
+  { encoder: "vision_encoder_fp16", decoder: "prompt_encoder_mask_decoder_fp16", providers: ["webgpu"], features: ["shader-f16"] },
+  // No fp32 or q4 graph here on purpose: fp32 is 134 MB and takes the tab
+  // down, and q4 is unverified on this pipeline (q4f16 returned zero scores).
   { encoder: "vision_encoder_int8", decoder: "prompt_encoder_mask_decoder_int8", providers: ["wasm"] },
 ];
+// In order of preference, each one a step down from the previous.
+const CHAIN = VARIANTS.map((item) => item.encoder);
 const SIZE = 1024;
 const MASK_SIZE = 256;
 const MEAN = [0.485, 0.456, 0.406];
@@ -27,7 +33,18 @@ const STD = [0.229, 0.224, 0.225];
 
 let runtime = null;
 let loading = null;
-const status = { state: "idle", device: "", error: "" };
+const status = { state: "idle", device: "", error: "", note: "" };
+
+/** The features this browser can actually give a device, or null without WebGPU. */
+async function gpuFeatures() {
+  if (typeof navigator === "undefined" || !navigator.gpu) return null;
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    return adapter ? adapter.features : null;
+  } catch {
+    return null;
+  }
+}
 
 async function fetchBytes(url) {
   const response = await fetch(url);
@@ -47,7 +64,9 @@ async function createSession(ort, base, providers) {
 }
 
 async function load(force = "") {
-  if (runtime && (!force || runtime.variant.startsWith(force))) return runtime;
+  // endsWith so "fp16" selects vision_encoder_fp16 without also matching the
+  // plain fp32 graph, which starts with the same prefix.
+  if (runtime && (!force || runtime.variant === force || runtime.variant.endsWith(force))) return runtime;
   if (loading) return loading;
   loading = (async () => {
     status.state = "loading";
@@ -57,7 +76,13 @@ async function load(force = "") {
     // Only a variant name narrows the list; anything else would match nothing
     // and fail with an empty error.
     const hint = typeof force === "string" ? force : "";
-    const candidates = hint ? VARIANTS.filter((item) => item.encoder.includes(hint)) : VARIANTS;
+    let candidates = hint ? VARIANTS.filter((item) => item.encoder === hint || item.encoder.endsWith(hint)) : VARIANTS;
+    if (!hint) {
+      const features = await gpuFeatures();
+      candidates = candidates.filter((item) => !item.features || (features && item.features.every((name) => features.has(name))));
+      // Every GPU graph ruled out: the wasm one is the last resort.
+      if (!candidates.length) candidates = [VARIANTS[VARIANTS.length - 1]];
+    }
     for (const variant of candidates) {
       try {
         const encoder = await createSession(ort, variant.encoder, variant.providers);
@@ -278,8 +303,31 @@ async function runFrame(runtime, image, box, width, height) {
   return { mask, scores: Array.from(scores), polygon: maskToPolygon(mask, width, height) };
 }
 
+/**
+ * One frame, dropping WebGPU for wasm once if the GPU cannot execute it.
+ * A session can be created on WebGPU and still fail when Dawn compiles the
+ * first compute pipeline, which is the failure a missing shader-f16 produces.
+ */
+async function runOne(image, box, width, height) {
+  let active = await load();
+  for (let step = 0; step < CHAIN.length; step += 1) {
+    try {
+      return await runFrame(active, image, box, width, height);
+    } catch (error) {
+      const at = CHAIN.indexOf(active.variant);
+      const next = at >= 0 ? CHAIN[at + 1] : "";
+      // Nothing left to try: the caller decides what to tell the user.
+      if (!next) throw error;
+      status.note = "wasm";
+      runtime = null;
+      active = await load(next);
+    }
+  }
+  throw new Error("SAM 2 no pudo ejecutarse en ningún backend.");
+}
+
 async function propagate(body, shots) {
-  const runtime = await load();
+  await load();
   const width = Number(body.width) || SIZE;
   const height = Number(body.height) || SIZE;
   const frames = body.frames || [];
@@ -308,7 +356,7 @@ async function propagate(body, shots) {
   const started = performance.now();
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
-    const { mask, scores, polygon } = await runFrame(runtime, image, box, width, height);
+    const { mask, scores, polygon } = await runOne(image, box, width, height);
     if (index === 0) {
       let positives = 0;
       for (const value of mask) if (value) positives += 1;
@@ -342,11 +390,11 @@ export function createSam2Web() {
     propagate,
     /** One frame, with the numbers that explain an empty mask. */
     async diagnose({ image, box, width = SIZE, height = SIZE, variant = "" }) {
-      const loaded = await load(variant);
-      const { mask, scores, polygon } = await runFrame(loaded, image, box, width, height);
+      await load(variant);
+      const { mask, scores, polygon } = await runOne(image, box, width, height);
       let positives = 0;
       for (const value of mask) if (value) positives += 1;
-      return { variant: loaded.variant, scores, positives, polygonPoints: polygon.length, size: [width, height] };
+      return { variant: runtime?.variant || "", device: status.device, scores, positives, polygonPoints: polygon.length, size: [width, height] };
     },
   };
 }

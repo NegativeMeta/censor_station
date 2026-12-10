@@ -236,6 +236,19 @@ for (const [language, label] of Object.entries(TRACKING_SNAP_LABELS)) {
   TRANSLATIONS[language]["tracking.snapDetections"] = label;
 }
 
+// WebGPU can exist and still refuse to run the model (no shader-f16, or a
+// driver that will not compile the pipeline). The browser then falls back to
+// the CPU, which works everywhere but is much slower, and says so.
+const TRACKING_SAM2_WASM = {
+  en: "This browser cannot run SAM 2 on the GPU, so it runs on the CPU. Tracking will be slow.",
+  es: "Este navegador no puede ejecutar SAM 2 en la GPU, así que va en la CPU. El seguimiento será lento.",
+  ja: "このブラウザではSAM 2をGPUで実行できないため、CPUで実行します。追跡は遅くなります。",
+  zh: "此浏览器无法在 GPU 上运行 SAM 2，因此改用 CPU。跟踪会比较慢。",
+};
+for (const [language, label] of Object.entries(TRACKING_SAM2_WASM)) {
+  TRANSLATIONS[language]["tracking.sam2Wasm"] = label;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

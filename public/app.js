@@ -1692,6 +1692,11 @@ async function postSam2(body, shots) {
     // No server in the web build: the same request runs in this tab.
     const result = await browser.propagate(body, shots);
     if (!result?.polygons) throw new Error("SAM 2 en el navegador no devolvió máscaras.");
+    // The engine may drop from the GPU to the CPU while it runs, so the device
+    // is read after the work instead of assumed before it.
+    const sam2State = browser.status?.() || {};
+    if (sam2State.device) state.sam2 = { ...state.sam2, device: sam2State.device };
+    if (sam2State.note) setNotice(t("tracking.sam2Wasm"), "warn");
     return result;
   }
   const response = await fetch(apiUrl("/api/sam2/track"), {
@@ -1928,7 +1933,8 @@ if (isWebMode()) {
   state.tracking.available = true;
   state.tracking.server = false;
   // The web build segments with SAM 2 running in this tab.
-  state.sam2 = { available: Boolean(window.__censorStationSam2), device: "webgpu" };
+  const sam2State = window.__censorStationSam2?.status?.() || {};
+  state.sam2 = { available: Boolean(window.__censorStationSam2), device: sam2State.device || "webgpu" };
   document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);
   syncTrackingControls();
 } else {
