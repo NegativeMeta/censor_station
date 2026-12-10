@@ -373,6 +373,7 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(405);
     response.end("Method not allowed");
   } catch (error) {
+    console.error("[CensorStation]", request.method, request.url, "-", error instanceof Error ? error.stack || error.message : error);
     sendJson(response, 500, { ok: false, message: error instanceof Error ? error.message : "Error interno." });
   }
 });

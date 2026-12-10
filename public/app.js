@@ -1654,6 +1654,8 @@ function removePropagatedLayersInRange(frames, range) {
 const SAM2_MAX_SIDE = 1280;   // the predictor resizes internally; bigger frames are wasted bytes
 const SAM2_CHUNK = 16;        // frames per request: fewer round trips, one model init each
 
+let sam2Logged = false;
+
 async function sam2EncodeFrame(frame) {
   const image = await loadTrackingImage(frame);
   const naturalWidth = image.naturalWidth || image.width;
@@ -1661,6 +1663,12 @@ async function sam2EncodeFrame(frame) {
   const scale = Math.min(1, SAM2_MAX_SIDE / Math.max(1, naturalWidth));
   const width = Math.max(1, Math.round(naturalWidth * scale));
   const height = Math.max(1, Math.round(naturalHeight * scale));
+  // One line per run: a zero natural size here is the whole story when SAM 2
+  // answers nothing.
+  if (!sam2Logged) {
+    sam2Logged = true;
+    console.info("[CensorStation] sam2 frame:", { naturalWidth, naturalHeight, width, height, scale });
+  }
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -1768,9 +1776,16 @@ async function propagateSelectedLayer() {
       }
       if (sam2Layers) batch.sam2 = sam2Layers.size;
     } else if (method === "motion") {
-      batch.sam2Error = t("tracking.sam2Off");
+      // No CUDA environment: the flow tracker is the only option, and that is
+      // worth saying once rather than degrading silently.
+      batch.sam2Info = t("tracking.sam2Off");
     }
+    // A failure is not a reason to run a different algorithm behind the user's
+    // back: stop with the reason instead.
+    const skipFlow = Boolean(batch.sam2Error);
+    if (skipFlow) failure = t("tracking.sam2Failed", { message: batch.sam2Error });
     for (const path of paths) {
+      if (skipFlow) break;
       let previous = item;
       let layer = structuredClone(seed);
       let hint = structuredClone(seed);
@@ -1935,7 +1950,8 @@ async function propagateSelectedLayer() {
       : "";
     const sam2Note = batch.sam2
       ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}`
-      : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}` : "";
+      : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}`
+        : batch.sam2Info ? ` ${batch.sam2Info}` : "";
     const message = failure || `${summary}${reseedNote}${sam2Note}`;
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
