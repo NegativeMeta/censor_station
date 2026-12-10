@@ -1824,6 +1824,10 @@ async function propagateSelectedLayer() {
               ...structuredClone(layer),
               polygon: sam2Polygon,
               brushEdits: [],
+              // A painted layer is marked manualBlank, which tells the renderer
+              // and the rasterizer to ignore its polygon. These layers are
+              // polygon-driven, so the flag has to go or they censor nothing.
+              manualBlank: false,
               trackingSeedArea: polygonArea(sam2Polygon),
             },
           };
@@ -1893,6 +1897,7 @@ async function propagateSelectedLayer() {
               ...layer,
               polygon: result.detection.polygon.map(([x, y]) => [x, y]),
               brushEdits: [],
+              manualBlank: false,
               trackingSeedArea: polygonArea(result.detection.polygon),
             };
             hint = structuredClone(layer);
