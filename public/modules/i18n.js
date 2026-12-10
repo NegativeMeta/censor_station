@@ -291,6 +291,17 @@ for (const [language, copy] of Object.entries(TRACKING_SAM2_STATUS)) {
   TRANSLATIONS[language]["tracking.sam2Off"] = copy[1];
 }
 
+// The predictor answered but produced no usable outline at all.
+const TRACKING_SAM2_EMPTY = {
+  en: "SAM 2 returned no layers",
+  es: "SAM 2 no devolvió ninguna capa",
+  ja: "SAM 2 はレイヤーを返しませんでした",
+  zh: "SAM 2 没有返回任何图层",
+};
+for (const [language, label] of Object.entries(TRACKING_SAM2_EMPTY)) {
+  TRANSLATIONS[language]["tracking.sam2Empty"] = label;
+}
+
 // A stop reason the flow tracker can hit mid-run: the outline lost its area.
 const TRACKING_EMPTY_REASON = {
   en: "the mask lost its area",

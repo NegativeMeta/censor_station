@@ -307,6 +307,8 @@ async function sam2Track(request, response) {
       seedPolygon: payload.seedPolygon || [],
       seedMaskPath,
     });
+    console.log("[SAM2]", frames.length, "frames", result.msPerFrame, "ms/frame",
+      Object.keys(result.polygons || {}).length, "polygons");
     // The worker counts frames from zero inside the chunk; the app needs the
     // sequence indices it asked for, which are not always ascending.
     const polygons = {};

@@ -17,6 +17,7 @@ export const SAM2_CHUNK = 16;
  * @param encodeFrame async (frame) => {dataUrl, width, height, scale}
  * @param encodeMask  async (layer, meta) => PNG data URL of the seed mask
  * @param post       async (body) => {polygons: {index: [[x, y], ...]}}
+ * @param onPrepare  (done, total) => void while frames are encoded
  * @returns Map of frame index to polygon, in the app's coordinates
  */
 export async function propagateWithSam2({
@@ -28,10 +29,13 @@ export async function propagateWithSam2({
   post,
   chunkSize = SAM2_CHUNK,
   onProgress,
+  onPrepare,
   isCancelled,
 }) {
   const layers = new Map();
   const cancelled = () => Boolean(isCancelled?.());
+  const totalFrames = paths.reduce((count, path) => count + (path?.length || 0), 0);
+  let prepared = 0;
 
   for (const path of paths) {
     if (!path?.length) continue;
@@ -47,6 +51,8 @@ export async function propagateWithSam2({
         const shot = await encodeFrame(frame);
         encoded.push(shot.dataUrl);
         meta = shot;
+        prepared += 1;
+        onPrepare?.(prepared, totalFrames);
       }
       const body = {
         frames: encoded,

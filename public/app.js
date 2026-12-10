@@ -1761,6 +1761,9 @@ async function propagateSelectedLayer() {
           encodeMask: sam2EncodeMask,
           post: postSam2,
           isCancelled: () => state.tracking.cancel,
+          onPrepare: (done, totalFrames) => {
+            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: done, total: totalFrames });
+          },
           onProgress: (count) => {
             $("tracking-progress-text").textContent = t("tracking.sam2", { frame: count, total });
           },
@@ -1772,8 +1775,9 @@ async function propagateSelectedLayer() {
       }
       if (sam2Layers && !sam2Layers.size) {
         sam2Layers = null;
-        batch.sam2Error ||= "sin capas";
+        batch.sam2Error ||= t("tracking.sam2Empty");
       }
+      console.info("[CensorStation] sam2 layers:", sam2Layers ? sam2Layers.size : 0, "of", total);
       if (sam2Layers) batch.sam2 = sam2Layers.size;
     } else if (method === "motion") {
       // No CUDA environment: the flow tracker is the only option, and that is
