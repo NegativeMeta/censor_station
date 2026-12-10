@@ -12,3 +12,6 @@ preview-*.png
 *.log
 __pycache__/
 temp/
+
+# SAM 2 runs in its own CUDA environment (torch is not an app dependency)
+.venv-sam2/

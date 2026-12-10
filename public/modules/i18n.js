@@ -266,3 +266,16 @@ for (const [language, label] of Object.entries(TRACKING_RESEED_COPY)) {
   TRANSLATIONS[language]["tracking.reseeded"] = label;
 }
 
+// SAM 2 progress and summary. The neural tracker replaces the flow loop
+// whenever the CUDA environment is installed.
+const TRACKING_SAM2_COPY = {
+  en: ["SAM 2 · frame {frame} of {total}", "SAM 2 neural tracking on {count} frames."],
+  es: ["SAM 2 · frame {frame} de {total}", "Seguimiento neural SAM 2 en {count} frames."],
+  ja: ["SAM 2 · フレーム {frame}/{total}", "SAM 2 で {count} フレームを追跡しました。"],
+  zh: ["SAM 2 · 帧 {frame}/{total}", "SAM 2 追踪了 {count} 帧。"],
+};
+for (const [language, copy] of Object.entries(TRACKING_SAM2_COPY)) {
+  TRANSLATIONS[language]["tracking.sam2"] = copy[0];
+  TRANSLATIONS[language]["tracking.sam2Done"] = copy[1];
+}
+

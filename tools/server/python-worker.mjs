@@ -2,7 +2,8 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 
-function pythonPath(projectRoot) {
+function pythonPath(projectRoot, executable) {
+  if (executable) return executable;
   const localPython = process.platform === "win32"
     ? path.join(projectRoot, ".venv", "Scripts", "python.exe")
     : path.join(projectRoot, ".venv", "bin", "python");
@@ -11,7 +12,7 @@ function pythonPath(projectRoot) {
 }
 
 /** Create a persistent, ordered JSONL worker backed by a Python module. */
-export function createPythonWorker({ projectRoot, moduleName, label }) {
+export function createPythonWorker({ projectRoot, moduleName, label, pythonExecutable }) {
   const state = { child: null, buffer: "", pending: [] };
 
   function rejectPending(error) {
@@ -22,7 +23,7 @@ export function createPythonWorker({ projectRoot, moduleName, label }) {
   function ensure() {
     if (state.child && !state.child.killed) return state.child;
 
-    const python = pythonPath(projectRoot);
+    const python = pythonPath(projectRoot, pythonExecutable);
     const args = process.platform === "win32" && python === "py"
       ? ["-3", "-m", moduleName]
       : ["-m", moduleName];

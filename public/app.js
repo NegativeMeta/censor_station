@@ -8,6 +8,7 @@ import { createLayerView } from "./modules/layers.js";
 import { apiUrl, isWebMode } from "./modules/runtime.js";
 import { trackLayerInBrowser } from "./modules/tracking.js";
 import { planDriftCorrection, polygonArea, shiftPolygon } from "./modules/tracking-drift.js";
+import { propagateWithSam2 } from "./modules/sam2.js";
 
 const uiSignals = window.__censorStationSignals || null;
 function setUiSignal(name, value) {
@@ -1649,6 +1650,34 @@ function removePropagatedLayersInRange(frames, range) {
   return removed;
 }
 
+const SAM2_MAX_SIDE = 1280;   // the predictor resizes internally; bigger frames are wasted bytes
+const SAM2_CHUNK = 16;        // frames per request: fewer round trips, one model init each
+
+async function sam2EncodeFrame(frame) {
+  const image = await loadTrackingImage(frame);
+  const naturalWidth = image.naturalWidth || image.width;
+  const naturalHeight = image.naturalHeight || image.height;
+  const scale = Math.min(1, SAM2_MAX_SIDE / Math.max(1, naturalWidth));
+  const width = Math.max(1, Math.round(naturalWidth * scale));
+  const height = Math.max(1, Math.round(naturalHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+  return { dataUrl: canvas.toDataURL("image/jpeg", 0.92), width, height, scale };
+}
+
+async function postSam2(body) {
+  const response = await fetch(apiUrl("/api/sam2/track"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.message || "SAM 2 falló.");
+  return result;
+}
+
 async function propagateSelectedLayer() {
   const item = currentFile();
   const source = item?.detections[state.selected];
@@ -1690,6 +1719,27 @@ async function propagateSelectedLayer() {
   let currentTarget = null;
   let stopped = false;
   try {
+    // SAM 2 follows the subject by appearance, so when its CUDA environment is
+    // installed the whole range is propagated before the per-frame loop runs.
+    let sam2Layers = null;
+    if (method === "motion" && state.sam2?.available) {
+      try {
+        sam2Layers = await propagateWithSam2({
+          paths, seed, item,
+          encodeFrame: sam2EncodeFrame,
+          post: postSam2,
+          isCancelled: () => state.tracking.cancel,
+          onProgress: (count) => {
+            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: count, total });
+          },
+        });
+      } catch (error) {
+        console.warn("[CensorStation] SAM 2 falló; se usa el tracker de flujo.", error);
+        sam2Layers = null;
+      }
+      if (sam2Layers && !sam2Layers.size) sam2Layers = null;
+      if (sam2Layers) batch.sam2 = sam2Layers.size;
+    }
     for (const path of paths) {
       let previous = item;
       let layer = structuredClone(seed);
@@ -1714,7 +1764,21 @@ async function propagateSelectedLayer() {
         }
         $("tracking-progress-text").textContent = t("tracking.progress", { done, total, frame: target.frameIndex + 1 });
         let result = { tracked: true, layer: structuredClone(layer), confidence: 1 };
-        if (method === "motion") {
+        const sam2Polygon = sam2Layers?.get(target.frameIndex);
+        if (sam2Polygon?.length) {
+          // The range was already propagated; this frame only becomes a layer.
+          result = {
+            tracked: true,
+            mode: "sam2",
+            confidence: 1,
+            layer: {
+              ...structuredClone(layer),
+              polygon: sam2Polygon,
+              brushEdits: [],
+              trackingSeedArea: polygonArea(sam2Polygon),
+            },
+          };
+        } else if (method === "motion") {
           if (isWebMode() || !state.tracking.server) {
             const [previousImage, followingImage] = await Promise.all([loadTrackingImage(previous), loadTrackingImage(target)]);
             result = await trackLayerInBrowser({ previousImage, followingImage, layer, method });
@@ -1829,7 +1893,8 @@ async function propagateSelectedLayer() {
     const reseedNote = batch.reseeded
       ? ` ${t("tracking.reseeded", { count: batch.reseeded, corrected: batch.corrected || 0 })}`
       : "";
-    const message = failure || `${summary}${reseedNote}`;
+    const sam2Note = batch.sam2 ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}` : "";
+    const message = failure || `${summary}${reseedNote}${sam2Note}`;
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
@@ -1884,6 +1949,10 @@ if (isWebMode()) {
     state.tracking.available = true;
     syncTrackingControls();
   });
+  fetch(apiUrl("/api/sam2")).then((response) => response.ok ? response.json() : null).then((result) => {
+    state.sam2 = { available: Boolean(result?.available), device: result?.device || "" };
+    if (state.sam2.available) console.info("[CensorStation] SAM 2 listo en", state.sam2.device);
+  }).catch(() => { state.sam2 = { available: false, device: "" }; });
 }
 
 const GLOBAL_STYLE_KEYS = ["mode", "padding", "pixelFrequency", "pixelShape", "pixelIrregularity", "blurRadius", "blurPasses", "lineCount", "lineThickness", "lineAngle", "glowRadius", "glowStrength"];
