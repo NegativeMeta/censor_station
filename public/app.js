@@ -1557,6 +1557,7 @@ function markTrackingFailed(target, batchId) {
 function stopReasonText(reason) {
   if (reason === "scene-change") return t("tracking.reasonScene");
   if (reason === "low-confidence") return t("tracking.reasonWeak");
+  if (reason === "empty-mask") return t("tracking.reasonEmpty");
   return "";
 }
 
@@ -1667,6 +1668,14 @@ async function sam2EncodeFrame(frame) {
   return { dataUrl: canvas.toDataURL("image/jpeg", 0.92), width, height, scale };
 }
 
+function layerHasArea(layer) {
+  // Mirrors tools/python/tracking.py rasterize(): brush dabs always paint,
+  // a polygon only does when it is not blanked and actually encloses an area.
+  if ((layer?.brushEdits || []).length) return true;
+  if (layer?.manualBlank) return false;
+  return polygonArea(layer?.polygon || []) > 1;
+}
+
 function sam2EncodeMask(layer, meta) {
   // createMaskCanvas renders the polygon plus the brush strokes, so a painted
   // layer seeds the predictor exactly as the user sees it.
@@ -1693,6 +1702,13 @@ async function propagateSelectedLayer() {
   if (!mask.getContext("2d").getImageData(0, 0, mask.width, mask.height).data.some((value, index) => index % 4 === 3 && value > 0)) {
     setNotice(t("tracking.empty"), "error"); return;
   }
+  console.info("[CensorStation] seed:", {
+    polygon: (source.polygon || []).length,
+    area: Math.round(polygonArea(source.polygon || [])),
+    brush: (source.brushEdits || []).length,
+    manualBlank: Boolean(source.manualBlank),
+  });
+  if (!layerHasArea(source)) { setNotice(t("tracking.empty"), "error"); return; }
   const frames = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === item.gifId).sort((a, b) => a.frameIndex - b.frameIndex);
   const range = normalizeTrackingRange(item, frames);
   if (!range) { setNotice(t("tracking.range"), "error"); return; }
@@ -1793,6 +1809,16 @@ async function propagateSelectedLayer() {
             },
           };
         } else if (method === "motion") {
+          // The tracker refuses a layer with no area, and that used to arrive as
+          // a 500 in the middle of a run. Stop here, on a known frame.
+          if (!layerHasArea(layer)) {
+            markTrackingFailed(target, batch.id);
+            batch.stopped.push(target);
+            failedFrame = target.frameIndex;
+            stopReason = "empty-mask";
+            stopped = true;
+            break;
+          }
           if (isWebMode() || !state.tracking.server) {
             const [previousImage, followingImage] = await Promise.all([loadTrackingImage(previous), loadTrackingImage(target)]);
             result = await trackLayerInBrowser({ previousImage, followingImage, layer, method });

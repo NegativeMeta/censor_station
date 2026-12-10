@@ -291,3 +291,14 @@ for (const [language, copy] of Object.entries(TRACKING_SAM2_STATUS)) {
   TRANSLATIONS[language]["tracking.sam2Off"] = copy[1];
 }
 
+// A stop reason the flow tracker can hit mid-run: the outline lost its area.
+const TRACKING_EMPTY_REASON = {
+  en: "the mask lost its area",
+  es: "la máscara quedó sin área",
+  ja: "マスクの面積が失われました",
+  zh: "蒙版失去了面积",
+};
+for (const [language, label] of Object.entries(TRACKING_EMPTY_REASON)) {
+  TRANSLATIONS[language]["tracking.reasonEmpty"] = label;
+}
+
