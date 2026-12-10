@@ -4,6 +4,7 @@ import * as uiSignals from "./signals.js";
 import { createZip } from "./browserArchive.js";
 import { decodeGif, encodeGif, encodeGifski, isAnimatedGifBlob } from "./browserGif.js";
 import { createWebDetector } from "./webDetector.js";
+import { createSam2Web } from "./sam2Web.js";
 import { snapLayerToDetections } from "./trackingSnap.js";
 
 window.__censorStationTracking = { snapLayerToDetections };
@@ -21,6 +22,9 @@ render(<App />, document.getElementById("app"));
 // The controller remains legacy JavaScript for now, but receives the browser
 // detector from the bundled application so desktop and web share the same UI.
 window.__censorStationWebDetector = createWebDetector();
+// SAM 2 in the browser: the controller is not bundled, so it reaches the
+// ONNX Runtime sessions through the same window bridge as the detector.
+window.__censorStationSam2 = createSam2Web();
 window.__censorStationArchive = { createZip };
 window.__censorStationGif = { decodeGif, encodeGif, encodeGifski, isAnimatedGifBlob };
 window.__censorStationSignals = uiSignals;

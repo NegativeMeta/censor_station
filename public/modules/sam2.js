@@ -45,11 +45,13 @@ export async function propagateWithSam2({
       if (cancelled()) return layers;
       const chunk = [carry.frame, ...path.slice(position, position + chunkSize)];
       const encoded = [];
+      const shots = [];
       let meta = null;
       for (const frame of chunk) {
         if (cancelled()) return layers;
         const shot = await encodeFrame(frame);
         encoded.push(shot.dataUrl);
+        shots.push(shot);
         meta = shot;
         prepared += 1;
         onPrepare?.(prepared, totalFrames);
@@ -69,7 +71,7 @@ export async function propagateWithSam2({
       } else {
         body.seedPolygon = carry.polygon.map(([x, y]) => [x * meta.scale, y * meta.scale]);
       }
-      const result = await post(body);
+      const result = await post(body, shots);
       const inverse = 1 / meta.scale;
       let advanced = 0;
       for (const [key, polygon] of Object.entries(result?.polygons || {})) {

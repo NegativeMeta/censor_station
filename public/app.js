@@ -1668,7 +1668,8 @@ async function sam2EncodeFrame(frame) {
   canvas.width = width;
   canvas.height = height;
   canvas.getContext("2d").drawImage(image, 0, 0, width, height);
-  return { dataUrl: canvas.toDataURL("image/jpeg", 0.92), width, height, scale };
+  // The web path segments the frame from the image itself, so hand it over.
+  return { dataUrl: canvas.toDataURL("image/jpeg", 0.92), width, height, scale, image };
 }
 
 function layerHasArea(layer) {
@@ -1685,7 +1686,14 @@ function sam2EncodeMask(layer, meta) {
   return createMaskCanvas(layer, meta.width, meta.height, meta.scale).toDataURL("image/png");
 }
 
-async function postSam2(body) {
+async function postSam2(body, shots) {
+  const browser = window.__censorStationSam2;
+  if (isWebMode() && browser) {
+    // No server in the web build: the same request runs in this tab.
+    const result = await browser.propagate(body, shots);
+    if (!result?.polygons) throw new Error("SAM 2 en el navegador no devolvió máscaras.");
+    return result;
+  }
   const response = await fetch(apiUrl("/api/sam2/track"), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1919,6 +1927,9 @@ $("tracking-dialog")?.addEventListener("cancel", (event) => { event.preventDefau
 if (isWebMode()) {
   state.tracking.available = true;
   state.tracking.server = false;
+  // The web build segments with SAM 2 running in this tab.
+  state.sam2 = { available: Boolean(window.__censorStationSam2), device: "webgpu" };
+  document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);
   syncTrackingControls();
 } else {
   // The panel exists in every mode; whether a run can work depends on SAM 2.
