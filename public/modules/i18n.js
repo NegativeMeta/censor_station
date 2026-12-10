@@ -279,3 +279,15 @@ for (const [language, copy] of Object.entries(TRACKING_SAM2_COPY)) {
   TRANSLATIONS[language]["tracking.sam2Done"] = copy[1];
 }
 
+// Why the neural pass did not run: the summary says it instead of hiding it.
+const TRACKING_SAM2_STATUS = {
+  en: ["SAM 2 was not used: {message}", "SAM 2 is not available in this mode."],
+  es: ["SAM 2 no se usó: {message}", "SAM 2 no está disponible en este modo."],
+  ja: ["SAM 2 は使われませんでした: {message}", "このモードでは SAM 2 を使えません。"],
+  zh: ["未使用 SAM 2: {message}", "此模式不支持 SAM 2。"],
+};
+for (const [language, copy] of Object.entries(TRACKING_SAM2_STATUS)) {
+  TRANSLATIONS[language]["tracking.sam2Failed"] = copy[0];
+  TRANSLATIONS[language]["tracking.sam2Off"] = copy[1];
+}
+

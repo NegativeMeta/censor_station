@@ -1722,6 +1722,7 @@ async function propagateSelectedLayer() {
     // SAM 2 follows the subject by appearance, so when its CUDA environment is
     // installed the whole range is propagated before the per-frame loop runs.
     let sam2Layers = null;
+    console.info("[CensorStation] tracking: method=", method, "sam2=", state.sam2);
     if (method === "motion" && state.sam2?.available) {
       try {
         sam2Layers = await propagateWithSam2({
@@ -1735,10 +1736,16 @@ async function propagateSelectedLayer() {
         });
       } catch (error) {
         console.warn("[CensorStation] SAM 2 falló; se usa el tracker de flujo.", error);
+        batch.sam2Error = error?.message || String(error);
         sam2Layers = null;
       }
-      if (sam2Layers && !sam2Layers.size) sam2Layers = null;
+      if (sam2Layers && !sam2Layers.size) {
+        sam2Layers = null;
+        batch.sam2Error ||= "sin capas";
+      }
       if (sam2Layers) batch.sam2 = sam2Layers.size;
+    } else if (method === "motion") {
+      batch.sam2Error = t("tracking.sam2Off");
     }
     for (const path of paths) {
       let previous = item;
@@ -1893,7 +1900,9 @@ async function propagateSelectedLayer() {
     const reseedNote = batch.reseeded
       ? ` ${t("tracking.reseeded", { count: batch.reseeded, corrected: batch.corrected || 0 })}`
       : "";
-    const sam2Note = batch.sam2 ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}` : "";
+    const sam2Note = batch.sam2
+      ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}`
+      : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}` : "";
     const message = failure || `${summary}${reseedNote}${sam2Note}`;
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
@@ -1951,8 +1960,12 @@ if (isWebMode()) {
   });
   fetch(apiUrl("/api/sam2")).then((response) => response.ok ? response.json() : null).then((result) => {
     state.sam2 = { available: Boolean(result?.available), device: result?.device || "" };
+    document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);
     if (state.sam2.available) console.info("[CensorStation] SAM 2 listo en", state.sam2.device);
-  }).catch(() => { state.sam2 = { available: false, device: "" }; });
+  }).catch((error) => {
+    state.sam2 = { available: false, device: "" };
+    document.documentElement.dataset.sam2 = JSON.stringify({ available: false, error: String(error) });
+  });
 }
 
 const GLOBAL_STYLE_KEYS = ["mode", "padding", "pixelFrequency", "pixelShape", "pixelIrregularity", "blurRadius", "blurPasses", "lineCount", "lineThickness", "lineAngle", "glowRadius", "glowStrength"];
