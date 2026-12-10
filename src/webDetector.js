@@ -1,8 +1,13 @@
-const MODEL_INPUT_SIZE = 1280;
-const MASK_SIZE = 320;
-const MASK_CHANNELS = 32;
-const MASK_CONTEXT_CELLS = 2;
-const OUTPUT_ROW_SIZE = 6 + MASK_CHANNELS;
+import {
+  MASK_CHANNELS,
+  MASK_CONTEXT_CELLS,
+  MASK_SIZE,
+  MODEL_INPUT_SIZE,
+  MODEL_URL,
+  candidates,
+  prototypes,
+} from "./detectorModel.js";
+
 const TILE_TARGET_SIDE = 900;
 const TILE_OVERLAP = 0.25;
 const MAX_TILES = 9;
@@ -14,17 +19,6 @@ const QUADRANT_MIN_SCORE = 0.15;
 // Below this score the segmentation only covers the visible sliver of a hidden
 // part, so the whole box gets censored instead of just that sliver.
 const MASK_BOX_SCORE = 0.5;
-const DEFAULT_MODEL_URL = "https://huggingface.co/negativemeta/censor-station-web-model/resolve/main/nsfw-anime-xl-x1280.onnx";
-const CLASS_NAMES = ["anus", "nipple", "penis", "vagina", "female face", "male face", "pubic hair"];
-
-function normalize(value) {
-  return String(value || "").trim().toLowerCase().replaceAll("_", "-").replace(/\s+/g, " ");
-}
-
-function selectedClassSet(classes) {
-  return new Set((classes || []).map(normalize).filter(Boolean));
-}
-
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
@@ -385,56 +379,53 @@ export function resolveMask(score, polygon, box) {
 }
 
 function decodeDetections(outputs, meta, threshold, classes, maskThreshold = 0.58) {
-  const rows = outputs.output0?.data || outputs[0]?.data;
-  const proto = outputs.output1?.data || outputs[1]?.data;
-  if (!rows || !proto) throw new Error("El modelo ONNX no devolvió las salidas esperadas.");
-  const allowed = selectedClassSet(classes);
+  const proto = prototypes(outputs);
+  if (!proto) throw new Error("El modelo ONNX no devolvió las salidas esperadas.");
   const detections = [];
-  for (let row = 0; row < rows.length / OUTPUT_ROW_SIZE; row++) {
-    const offset = row * OUTPUT_ROW_SIZE;
-    const score = Number(rows[offset + 4]);
-    if (!Number.isFinite(score) || score < threshold) continue;
-    const classId = Math.round(rows[offset + 5]);
-    const className = CLASS_NAMES[classId] || `class-${classId}`;
-    if (allowed.size && !allowed.has(normalize(className))) continue;
-    const rawBox = [rows[offset], rows[offset + 1], rows[offset + 2], rows[offset + 3]];
-    const first = modelPointToImage(rawBox[0], rawBox[1], meta);
-    const second = modelPointToImage(rawBox[2], rawBox[3], meta);
+  for (const candidate of candidates(outputs, threshold, classes)) {
+    const first = modelPointToImage(candidate.box[0], candidate.box[1], meta);
+    const second = modelPointToImage(candidate.box[2], candidate.box[3], meta);
     const x = Math.min(first[0], second[0]);
     const y = Math.min(first[1], second[1]);
     const right = Math.max(first[0], second[0]);
     const bottom = Math.max(first[1], second[1]);
     const box = [x, y, Math.max(1, right - x), Math.max(1, bottom - y)];
-    const coefficients = rows.slice(offset + 6, offset + OUTPUT_ROW_SIZE);
-    const polygon = decodePolygon(proto, coefficients, rawBox, meta, maskThreshold);
-    const mask = resolveMask(score, polygon, box);
-    detections.push({ class: className, score, box, polygon: mask.polygon, maskFallback: mask.maskFallback });
+    const polygon = decodePolygon(proto, candidate.coefficients, candidate.box, meta, maskThreshold);
+    const mask = resolveMask(candidate.score, polygon, box);
+    detections.push({
+      class: candidate.className,
+      score: candidate.score,
+      box,
+      polygon: mask.polygon,
+      maskFallback: mask.maskFallback,
+    });
   }
   return detections;
 }
 
 /** Highest raw scores before thresholding, mapped back to image coordinates. */
 function collectTopScores(outputs, meta, limit = 5) {
-  const rows = outputs.output0?.data || outputs[0]?.data;
-  if (!rows) return [];
-  const entries = [];
-  for (let row = 0; row < rows.length / OUTPUT_ROW_SIZE; row++) {
-    const offset = row * OUTPUT_ROW_SIZE;
-    const score = Number(rows[offset + 4]);
-    if (!Number.isFinite(score)) continue;
-    const classId = Math.round(rows[offset + 5]);
-    const centerX = (rows[offset] + rows[offset + 2]) / 2;
-    const centerY = (rows[offset + 1] + rows[offset + 3]) / 2;
-    const [x, y] = modelPointToImage(centerX, centerY, meta);
-    entries.push({ class: CLASS_NAMES[classId] || `class-${classId}`, score: Number(score.toFixed(4)), x: Math.round(x), y: Math.round(y) });
+  let found;
+  try {
+    found = candidates(outputs, 0, null, { coefficients: false });
+  } catch {
+    return [];
   }
-  return entries.sort((first, second) => second.score - first.score).slice(0, limit);
+  return found
+    .map((candidate) => {
+      const centerX = (candidate.box[0] + candidate.box[2]) / 2;
+      const centerY = (candidate.box[1] + candidate.box[3]) / 2;
+      const [x, y] = modelPointToImage(centerX, centerY, meta);
+      return { class: candidate.className, score: Number(candidate.score.toFixed(4)), x: Math.round(x), y: Math.round(y) };
+    })
+    .sort((first, second) => second.score - first.score)
+    .slice(0, limit);
 }
 
 export function createWebDetector() {
   let sessionPromise;
   let runtime = "unavailable";
-  const modelUrl = globalThis.CENSOR_STATION_CONFIG?.webModelUrl || import.meta.env.VITE_WEB_MODEL_URL || DEFAULT_MODEL_URL;
+  const modelUrl = globalThis.CENSOR_STATION_CONFIG?.webModelUrl || import.meta.env.VITE_WEB_MODEL_URL || MODEL_URL;
 
   async function loadSession() {
     if (sessionPromise) return sessionPromise;
