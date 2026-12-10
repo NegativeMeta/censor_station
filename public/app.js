@@ -3117,4 +3117,79 @@ syncControls();
 document.addEventListener("change", persistSettings);
 document.addEventListener("input", (event) => { if (event.target?.id === "scan-level") persistSettings(); });
 window.addEventListener("pagehide", persistSettings);
+/**
+ * Explanations sit behind a "?" chip: one popup element owns the text and is
+ * positioned over the page, so a scrolling panel never clips it.
+ */
+function initHelpTips() {
+  const pop = document.createElement("div");
+  pop.id = "help-tip-pop";
+  pop.className = "help-tip-pop";
+  pop.setAttribute("role", "tooltip");
+  document.body.append(pop);
+  const canHover = window.matchMedia?.("(hover: hover)")?.matches ?? true;
+  let open = null;
+
+  const close = () => {
+    if (open) open.setAttribute("aria-expanded", "false");
+    open = null;
+    pop.classList.remove("visible");
+  };
+
+  const show = (button) => {
+    const source = button.parentElement?.querySelector(".help-tip-text");
+    const text = source?.textContent?.trim();
+    if (!text) return;
+    if (open && open !== button) open.setAttribute("aria-expanded", "false");
+    open = button;
+    button.setAttribute("aria-expanded", "true");
+    pop.textContent = text;
+    pop.classList.add("visible");
+    const rect = button.getBoundingClientRect();
+    if (!rect.width && !rect.height) return; // chip inside a collapsed section
+    const size = pop.getBoundingClientRect();
+    const margin = 10;
+    // Prefer the chip's left edge; near the right side, hang the popup from its right.
+    let left = rect.left + size.width > window.innerWidth - margin ? rect.right - size.width : rect.left;
+    left = Math.max(margin, Math.min(left, window.innerWidth - size.width - margin));
+    const above = rect.top - size.height - 11;
+    const below = above < 8;
+    pop.classList.toggle("below", below);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(below ? rect.bottom + 11 : above)}px`;
+    const arrow = rect.left + rect.width / 2 - left - 6;
+    pop.style.setProperty("--arrow-left", `${Math.max(6, Math.min(Math.round(arrow), size.width - 20))}px`);
+  };
+
+  const tipFor = (target) => target?.closest?.("[data-help-tip]") || null;
+
+  if (canHover) {
+    document.addEventListener("pointerover", (event) => {
+      const button = tipFor(event.target);
+      if (button && button !== open) show(button);
+    });
+    document.addEventListener("pointerout", (event) => {
+      const button = tipFor(event.target);
+      if (button && button === open && !button.contains(event.relatedTarget)) close();
+    });
+  }
+  document.addEventListener("focusin", (event) => {
+    const button = tipFor(event.target);
+    if (button) show(button);
+  });
+  document.addEventListener("focusout", (event) => {
+    if (open && tipFor(event.target) === open) close();
+  });
+  document.addEventListener("click", (event) => {
+    const button = tipFor(event.target);
+    if (!button) return close();
+    if (open === button) close();
+    else show(button);
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  window.addEventListener("scroll", close, true);
+  window.addEventListener("resize", close);
+}
+
+initHelpTips();
 window.__censorStationState = state;

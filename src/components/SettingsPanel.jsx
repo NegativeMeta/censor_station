@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { HelpTip } from "./HelpTip.jsx";
 import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue, trackingSummary } from "../signals.js";
 
 // Preact rewrites a range input's value whenever the rendered value differs from
@@ -75,25 +76,20 @@ export function SettingsPanel() {
         <input id="padding" type="range" min="0" max="60" value={sliderNumber(paddingValue, 8)} disabled />
         <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">{brushSizeValue.value}</output></div>
         <input id="brush-size" type="range" min="4" max="120" value={sliderNumber(brushSizeValue, 24)} disabled />
-        <div className="field-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><output id="threshold-value">{thresholdValue.value}</output></div>
+        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><HelpTip textKey="controls.thresholdHelp" label="Ayuda sobre el umbral automático">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</HelpTip></span><output id="threshold-value">{thresholdValue.value}</output></div>
         <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
-        <p className="help" data-i18n="controls.thresholdHelp">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</p>
-        <div className="field-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><output id="scan-level-value">{scanLevelLabel.value}</output></div>
+        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><HelpTip textKey="controls.scanLevelHelp" label="Ayuda sobre la intensidad del escaneo">1 = una pasada, rápido. 2 = mosaicos y zoom, equilibrado. 3 = añade barrido por cuadrantes, lo más agresivo (más lento y con más falsos positivos).</HelpTip></span><output id="scan-level-value">{scanLevelLabel.value}</output></div>
         <input id="scan-level" type="range" min="1" max="3" step="1" value={sliderNumber(scanLevelValue, 2)} />
-        <p className="help" data-i18n="controls.scanLevelHelp">1 = una pasada, rápido. 2 = mosaicos y zoom, equilibrado. 3 = añade barrido por cuadrantes, lo más agresivo (más lento y con más falsos positivos).</p>
         <div hidden>
-          <div className="field-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
+          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><HelpTip textKey="controls.maskThresholdHelp" label="Ayuda sobre la precisión del contorno">Ciñe el borde al cuerpo subiendo el valor. Reanaliza para aplicarlo.</HelpTip></span><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
           <input id="mask-threshold" type="range" min="45" max="90" value={sliderNumber(maskThresholdValue, 90)} />
-          <p className="help" data-i18n="controls.maskThresholdHelp">Ciñe el borde al cuerpo subiendo el valor. Reanaliza para aplicarlo.</p>
-          <div className="field-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><output id="mask-inset-value">{maskInsetValue.value}</output></div>
+          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><HelpTip textKey="controls.maskInsetHelp" label="Ayuda sobre el ajuste interior">Recorta un poco el borde de las máscaras automáticas.</HelpTip></span><output id="mask-inset-value">{maskInsetValue.value}</output></div>
           <input id="mask-inset" type="range" min="0" max="4" step="1" value={sliderNumber(maskInsetValue, 1)} />
-          <p className="help" data-i18n="controls.maskInsetHelp">Recorta un poco el borde de las máscaras automáticas.</p>
         </div>
       </div>
       <div id="censor-parts" className="censor-settings-group">
-        <label className="field-label censor-settings-label" data-i18n="classes.title">Partes a censurar</label>
+        <span className="field-label-row"><label className="field-label censor-settings-label" data-i18n="classes.title">Partes a censurar</label><HelpTip textKey="classes.help" label="Ayuda sobre las partes a censurar">Activa o desactiva las partes detectables antes de analizar la carpeta.</HelpTip></span>
         <div id="class-options" className="check-grid" />
-        <p className="help" data-i18n="classes.help">Activa o desactiva las partes detectables antes de analizar la carpeta.</p>
       </div>
       <div id="censor-type" className="censor-settings-group">
         <label className="field-label censor-settings-label" data-i18n="censor.type">CENSOR TYPE</label>
@@ -115,7 +111,7 @@ export function SettingsPanel() {
       </Accordion>
 
       <Accordion id="tracking-controls" titleKey="tracking.title" title="FRAME TRACKING" className="tracking-accordion">
-        <p className="help" data-i18n="tracking.help">Propagate the selected layer from this frame. Results need review.</p>
+        <span className="field-label-row"><HelpTip textKey="tracking.help" label="Ayuda sobre el seguimiento de frames">Propagate the selected layer from this frame. Results need review.</HelpTip></span>
         <label className="field-label" htmlFor="tracking-direction" data-i18n="tracking.direction">Direction</label>
         <select id="tracking-direction" className="select"><option value="both" data-i18n="tracking.both">Both directions</option><option value="forward" data-i18n="tracking.forward">Forward</option><option value="backward" data-i18n="tracking.backward">Backward</option></select>
         <label className="field-label" htmlFor="tracking-method" data-i18n="tracking.method">Method</label>
@@ -135,9 +131,8 @@ export function SettingsPanel() {
       </dialog>
 
       <Accordion id="gif-export" titleKey="gif.export" title="GIF EXPORT">
-        <div className="field-row"><label className="field-label" htmlFor="gif-target-size" data-i18n="gif.target">Target file size</label><output id="gif-target-size-value">16 MB</output></div>
+        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="gif-target-size" data-i18n="gif.target">Target file size</label><HelpTip textKey="gif.targetHelp" label="Ayuda sobre el tamaño objetivo del GIF">0 keeps the original resolution. A limit tries smaller resolutions without removing frames.</HelpTip></span><output id="gif-target-size-value">16 MB</output></div>
         <input id="gif-target-size" type="range" min="0" max="100" step="1" value={gifTargetValue.value} />
-        <p className="help" data-i18n="gif.targetHelp">0 keeps the original resolution. A limit tries smaller resolutions without removing frames.</p>
         <p id="gif-export-result" className="help" aria-live="polite" />
       </Accordion>
 
