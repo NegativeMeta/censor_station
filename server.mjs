@@ -55,6 +55,28 @@ async function detect(request, response) {
   }
 }
 
+async function reseedDetection(imagePath, payload) {
+  try {
+    const wanted = Array.isArray(payload.reseedClasses) ? payload.reseedClasses.filter(Boolean) : [];
+    const result = await detectorWorker.request({
+      imagePath,
+      threshold: clamp(payload.reseedThreshold, 0.01, 0.99, 0.5),
+      classes: wanted,
+      detailed: false,
+      aggressive: false,
+    });
+    const detections = (result.detections || []).filter((entry) => Array.isArray(entry.polygon) && entry.polygon.length >= 3);
+    if (!detections.length) return null;
+    const matching = wanted.length ? detections.filter((entry) => wanted.includes(entry.class)) : detections;
+    const pool = matching.length ? matching : detections;
+    pool.sort((left, right) => (Number(right.score) || 0) - (Number(left.score) || 0));
+    const best = pool[0];
+    return { class: best.class, score: Number(best.score) || 0, polygon: best.polygon, box: best.box };
+  } catch {
+    return null;
+  }
+}
+
 async function trackLayer(request, response) {
   try {
     const payload = await readJsonBody(request);
@@ -62,9 +84,10 @@ async function trackLayer(request, response) {
     const previous = decodeDataUrl(payload.previous);
     const following = decodeDataUrl(payload.following);
     const anchor = payload.anchor && payload.anchorLayer ? decodeDataUrl(payload.anchor) : null;
+    const reseed = payload.reseed === true;
     const run = (anchorPath) => withTemporaryImage({ ...previous, prefix: "censor-track-" }, ({ imagePath: previousPath }) =>
-      withTemporaryImage({ ...following, prefix: "censor-track-" }, ({ imagePath: followingPath }) =>
-        trackingWorker.request({
+      withTemporaryImage({ ...following, prefix: "censor-track-" }, async ({ imagePath: followingPath }) => {
+        const tracked = await trackingWorker.request({
           previousPath,
           followingPath,
           layer: payload.layer,
@@ -73,7 +96,12 @@ async function trackLayer(request, response) {
                     anchorPath,
                     anchorLayer: payload.anchorLayer,
                     hintLayer: payload.hintLayer,
-                  })));
+                  });
+        // The flow keeps the outline it started with, so on reseed frames the
+        // detector is asked for the subject's current shape in the same trip.
+        if (!reseed) return tracked;
+        return { ...tracked, detection: await reseedDetection(followingPath, payload) };
+      }));
     const result = anchor
       ? await withTemporaryImage({ ...anchor, prefix: "censor-track-anchor-" }, ({ imagePath }) => run(imagePath))
       : await run(undefined);

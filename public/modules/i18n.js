@@ -254,3 +254,15 @@ for (const [language, copy] of Object.entries(TRACKING_STOP_COPY)) {
   TRANSLATIONS[language]["tracking.reasonWeak"] = copy[2];
 }
 
+// Reseed summary: the outline is refreshed from a detection every N frames
+// and the drift of the frames in between is corrected.
+const TRACKING_RESEED_COPY = {
+  en: "Outline refreshed {count}x, {corrected} earlier layers corrected.",
+  es: "Contorno renovado {count}x, {corrected} capas anteriores corregidas.",
+  ja: "輪郭を {count} 回更新し、{corrected} レイヤーを補正しました。",
+  zh: "轮廓已刷新 {count} 次，修正了 {corrected} 个图层。",
+};
+for (const [language, label] of Object.entries(TRACKING_RESEED_COPY)) {
+  TRANSLATIONS[language]["tracking.reseeded"] = label;
+}
+

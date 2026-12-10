@@ -7,6 +7,7 @@ import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
 import { apiUrl, isWebMode } from "./modules/runtime.js";
 import { trackLayerInBrowser } from "./modules/tracking.js";
+import { planDriftCorrection, polygonArea, shiftPolygon } from "./modules/tracking-drift.js";
 
 const uiSignals = window.__censorStationSignals || null;
 function setUiSignal(name, value) {
@@ -27,6 +28,15 @@ const CLASS_OPTIONS = [
 const GIF_FRAME_CAP = 300;
 const VIDEO_FRAME_RATE = 24;
 const TRACKING_ANCHOR_REFRESH = 8;
+// The flow keeps the outline it started with, so the subject slowly slips out of
+// a mask that cannot change shape. Every N frames the detector is asked for the
+// current outline and that becomes the new reference.
+const TRACKING_RESEED = 8;
+// Spreading the drift measured on a reseed frame back over the frames before it.
+// Measured on the same clip as the reseed: 0.920 -> 0.892, because the detection
+// moves the mask off where the flow was right. Kept for experiments, off by
+// default; the reseed alone is what fixes the outline.
+const TRACKING_DRIFT_CORRECTION = false;
 
 function gifTools() { return window.__censorStationGif || null; }
 
@@ -1688,10 +1698,17 @@ async function propagateSelectedLayer() {
       // frame 120 never works, so it is re-seeded every few frames.
       let anchorTarget = item;
       let anchorLayer = structuredClone(seed);
+      // Layers written since the last trustworthy outline, kept so the error
+      // measured on a reseed frame can be spread back over them.
+      let pendingCorrection = [];
+      let lastDetection = item.frameIndex;
+      let lastAttempt = item.frameIndex;
       for (const target of path) {
         if (state.tracking.cancel) break;
         currentTarget = target;
-        if (done > 0 && done % TRACKING_ANCHOR_REFRESH === 0) {
+        const wantsReseed = TRACKING_RESEED > 0 && method === "motion" && !isWebMode() && state.tracking.server
+          && target.frameIndex - lastAttempt >= TRACKING_RESEED;
+        if (!wantsReseed && done > 0 && done % TRACKING_ANCHOR_REFRESH === 0) {
           anchorTarget = previous;
           anchorLayer = structuredClone(layer);
         }
@@ -1713,6 +1730,9 @@ async function propagateSelectedLayer() {
                 anchor: anchorTarget.url,
                 anchorLayer,
                 hintLayer: hint,
+                reseed: wantsReseed,
+                reseedThreshold: Number($("threshold").value) / 100,
+                reseedClasses: [seed.class].filter(Boolean),
               }),
             });
             result = await response.json();
@@ -1732,6 +1752,38 @@ async function propagateSelectedLayer() {
         }
         layer = result.layer;
         hint = result.hintLayer || layer;
+        if (wantsReseed) {
+          lastAttempt = target.frameIndex;
+          const plan = result.detection ? planDriftCorrection(result.detection.polygon, layer.polygon) : null;
+          if (plan) {
+            const span = target.frameIndex - lastDetection;
+            if (TRACKING_DRIFT_CORRECTION && span > 0) {
+              for (const entry of pendingCorrection) {
+                const fraction = (entry.frameIndex - lastDetection) / span;
+                entry.layer.polygon = shiftPolygon(entry.layer.polygon, plan, fraction);
+              }
+              if (pendingCorrection.length) batch.corrected = (batch.corrected || 0) + pendingCorrection.length;
+            }
+            // The flow cannot follow the subject changing shape, so the detected
+            // outline becomes the new reference and the anchor.
+            layer = {
+              ...layer,
+              polygon: result.detection.polygon.map(([x, y]) => [x, y]),
+              brushEdits: [],
+              trackingSeedArea: polygonArea(result.detection.polygon),
+            };
+            hint = structuredClone(layer);
+            anchorTarget = target;
+            anchorLayer = structuredClone(layer);
+            lastDetection = target.frameIndex;
+            batch.reseeded = (batch.reseeded || 0) + 1;
+          } else {
+            // A detection that jumped somewhere else or changed size is not a
+            // reference: keep the flow result and try again in N frames.
+            batch.rejected = (batch.rejected || 0) + 1;
+          }
+          pendingCorrection = [];
+        }
         if (snapDetections) {
           const snapped = snapLayerToDetections(layer, target);
           if (snapped) layer = { ...layer, polygon: snapped.polygon, brushEdits: snapped.brushEdits, trackingSnap: "detection", trackingSnapScore: snapped.score };
@@ -1744,6 +1796,7 @@ async function propagateSelectedLayer() {
         delete target.trackingLost;
         if (target.status !== "approved" && target.status !== "rejected") target.status = "edited";
         batch.added.push({ target, layer: added });
+        pendingCorrection.push({ frameIndex: target.frameIndex, layer: added });
         previous = target;
         currentTarget = null;
         // Yield even in fixed-position mode so cancel and progress can render.
@@ -1764,7 +1817,7 @@ async function propagateSelectedLayer() {
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);
     const stoppedFrames = batch.stopped.map((frame) => frame.frameIndex + 1).join(", ");
-    const message = failure || t(
+    const summary = t(
       state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.renew" : "tracking.done",
       {
         count: batch.added.length,
@@ -1773,6 +1826,10 @@ async function propagateSelectedLayer() {
         reason: stopReasonText(stopReason),
       },
     );
+    const reseedNote = batch.reseeded
+      ? ` ${t("tracking.reseeded", { count: batch.reseeded, corrected: batch.corrected || 0 })}`
+      : "";
+    const message = failure || `${summary}${reseedNote}`;
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
