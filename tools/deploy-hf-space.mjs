@@ -2,7 +2,7 @@
 // Build on the Windows side, then upload through the WSL `hf` CLI.
 // Usage: npm run deploy:hf [-- --skip-build] [owner/space]
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const args = process.argv.slice(2);
@@ -66,8 +66,38 @@ if (auth.status !== 0) {
   process.exit(1);
 }
 
+const walk = (dir, base = dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    const rel = path.relative(base, full).split(path.sep).join("/");
+    return entry.isDirectory() ? walk(full, base) : [rel];
+  });
+
+// A Space keeps every file it ever received, so each build leaves its old
+// hashed bundles behind. Delete the ones this build no longer references.
+const remoteFiles = () => {
+  const script = `from huggingface_hub import HfApi\nprint("\\n".join(HfApi().list_repo_files("${repo}", repo_type="space")))`;
+  const call = onWindows
+    ? spawnSync("wsl.exe", ["bash", "-lc", `python3 -c ${quote(script)}`], { encoding: "utf8" })
+    : spawnSync("python3", ["-c", script], { encoding: "utf8" });
+  if (call.status !== 0) {
+    console.warn("[hf] could not list the Space; skipping the cleanup");
+    return [];
+  }
+  return call.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+};
+
 const created = hf(["repo", "create", repo, "--repo-type", "space", "--space-sdk", "static"]);
 if (created !== 0) console.warn(`[hf] Space may already exist; continuing with upload: ${repo}`);
 const uploaded = hf(["upload", repo, onWindows ? wslPath(dist) : dist, ".", "--repo-type", "space"]);
 if (uploaded !== 0) process.exit(uploaded);
+
+const keep = new Set(walk(dist));
+const stale = remoteFiles().filter((file) => !keep.has(file) && file !== ".gitattributes");
+if (stale.length) {
+  console.log(`[hf] dropping ${stale.length} file(s) from earlier builds`);
+  const removed = hf(["repo-files", "delete", repo, ...stale, "--repo-type", "space"]);
+  if (removed !== 0) console.warn("[hf] some stale files could not be removed");
+}
+
 console.log(`[hf] deployed: https://huggingface.co/spaces/${repo}`);

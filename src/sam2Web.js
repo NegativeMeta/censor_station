@@ -51,9 +51,13 @@ async function load(force = "") {
   if (loading) return loading;
   loading = (async () => {
     status.state = "loading";
+    status.error = "";
     const ort = await import("onnxruntime-web/webgpu");
     let lastError = null;
-    const candidates = force ? VARIANTS.filter((item) => item.encoder.includes(force)) : VARIANTS;
+    // Only a variant name narrows the list; anything else would match nothing
+    // and fail with an empty error.
+    const hint = typeof force === "string" ? force : "";
+    const candidates = hint ? VARIANTS.filter((item) => item.encoder.includes(hint)) : VARIANTS;
     for (const variant of candidates) {
       try {
         const encoder = await createSession(ort, variant.encoder, variant.providers);
