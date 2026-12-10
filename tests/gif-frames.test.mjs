@@ -24,7 +24,7 @@ test("GIF assembly permits large frame JSON while other endpoints keep their def
   await assert.rejects(readJsonBody(request(), body.length - 1), /La solicitud supera el límite/);
 
   const serverSource = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
-  assert.match(serverSource, /MAX_GIF_ASSEMBLY_REQUEST_BYTES = 256 \* 1024 \* 1024/);
+  assert.match(serverSource, /MAX_GIF_ASSEMBLY_REQUEST_BYTES = 1024 \* 1024 \* 1024/);
   assert.match(serverSource, /async function gifAssemble[\s\S]*?readJsonBody\(request, MAX_GIF_ASSEMBLY_REQUEST_BYTES\)/);
 });
 

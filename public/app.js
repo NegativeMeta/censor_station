@@ -1,13 +1,11 @@
 import { state } from "./modules/store.js";
-import { clamp, distanceToPolygon, pointInPolygon, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
+import { clamp, distanceToPolygon, pointInPolygon, polygonArea, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
 import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
 import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
 import { loadSettings, saveSettings, DEFAULT_STYLE_SETTINGS } from "./modules/settings.js";
 import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
 import { apiUrl, isWebMode } from "./modules/runtime.js";
-import { trackLayerInBrowser } from "./modules/tracking.js";
-import { planDriftCorrection, polygonArea, shiftPolygon } from "./modules/tracking-drift.js";
 import { propagateWithSam2 } from "./modules/sam2.js";
 
 const uiSignals = window.__censorStationSignals || null;
@@ -28,16 +26,13 @@ const CLASS_OPTIONS = [
 
 const GIF_FRAME_CAP = 300;
 const VIDEO_FRAME_RATE = 24;
-const TRACKING_ANCHOR_REFRESH = 8;
 // The flow keeps the outline it started with, so the subject slowly slips out of
 // a mask that cannot change shape. Every N frames the detector is asked for the
 // current outline and that becomes the new reference.
-const TRACKING_RESEED = 8;
 // Spreading the drift measured on a reseed frame back over the frames before it.
 // Measured on the same clip as the reseed: 0.920 -> 0.892, because the detection
 // moves the mask off where the flow was right. Kept for experiments, off by
 // default; the reseed alone is what fixes the outline.
-const TRACKING_DRIFT_CORRECTION = false;
 
 function gifTools() { return window.__censorStationGif || null; }
 
@@ -1557,7 +1552,7 @@ function markTrackingFailed(target, batchId) {
 function stopReasonText(reason) {
   if (reason === "scene-change") return t("tracking.reasonScene");
   if (reason === "low-confidence") return t("tracking.reasonWeak");
-  if (reason === "empty-mask") return t("tracking.reasonEmpty");
+  if (reason === "no-mask") return t("tracking.reasonNoMask");
   return "";
 }
 
@@ -1790,35 +1785,19 @@ async function propagateSelectedLayer() {
     if (skipFlow) failure = t("tracking.sam2Failed", { message: batch.sam2Error });
     for (const path of paths) {
       if (skipFlow) break;
-      let previous = item;
       let layer = structuredClone(seed);
-      let hint = structuredClone(seed);
       // The anchor has to travel with the sequence: matching frame 0 against
       // frame 120 never works, so it is re-seeded every few frames.
-      let anchorTarget = item;
-      let anchorLayer = structuredClone(seed);
-      // Layers written since the last trustworthy outline, kept so the error
-      // measured on a reseed frame can be spread back over them.
-      let pendingCorrection = [];
-      let lastDetection = item.frameIndex;
-      let lastAttempt = item.frameIndex;
       for (const target of path) {
         if (state.tracking.cancel) break;
         currentTarget = target;
-        const wantsReseed = TRACKING_RESEED > 0 && method === "motion" && !isWebMode() && state.tracking.server
-          && target.frameIndex - lastAttempt >= TRACKING_RESEED;
-        if (!wantsReseed && done > 0 && done % TRACKING_ANCHOR_REFRESH === 0) {
-          anchorTarget = previous;
-          anchorLayer = structuredClone(layer);
-        }
         $("tracking-progress-text").textContent = t("tracking.progress", { done, total, frame: target.frameIndex + 1 });
-        let result = { tracked: true, layer: structuredClone(layer), confidence: 1 };
         const sam2Polygon = sam2Layers?.get(target.frameIndex);
+        let result = null;
         if (sam2Polygon?.length) {
           // The range was already propagated; this frame only becomes a layer.
           result = {
             tracked: true,
-            mode: "sam2",
             confidence: 1,
             layer: {
               ...structuredClone(layer),
@@ -1831,42 +1810,16 @@ async function propagateSelectedLayer() {
               trackingSeedArea: polygonArea(sam2Polygon),
             },
           };
-        } else if (method === "motion") {
-          // The tracker refuses a layer with no area, and that used to arrive as
-          // a 500 in the middle of a run. Stop here, on a known frame.
-          if (!layerHasArea(layer)) {
-            markTrackingFailed(target, batch.id);
-            batch.stopped.push(target);
-            failedFrame = target.frameIndex;
-            stopReason = "empty-mask";
-            stopped = true;
-            break;
-          }
-          if (isWebMode() || !state.tracking.server) {
-            const [previousImage, followingImage] = await Promise.all([loadTrackingImage(previous), loadTrackingImage(target)]);
-            result = await trackLayerInBrowser({ previousImage, followingImage, layer, method });
-          } else {
-            const response = await fetch(apiUrl("/api/tracking"), {
-              method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(60000),
-              body: JSON.stringify({
-                previous: previous.url,
-                following: target.url,
-                layer,
-                method,
-                confidence: layer.trackingConfidence ?? 1,
-                anchor: anchorTarget.url,
-                anchorLayer,
-                hintLayer: hint,
-                reseed: wantsReseed,
-                reseedThreshold: Number($("threshold").value) / 100,
-                reseedClasses: [seed.class].filter(Boolean),
-              }),
-            });
-            result = await response.json();
-            if (!response.ok || !result.ok) throw new Error(result.message || "Tracking unavailable");
-          }
+        } else {
+          // SAM 2 covers the whole range; a frame it could not follow has no
+          // outline to draw and there is no second tracker to fall back to.
+          markTrackingFailed(target, batch.id);
+          batch.stopped.push(target);
+          failedFrame = target.frameIndex;
+          stopReason = "no-mask";
+          stopped = true;
+          break;
         }
-        if (state.tracking.cancel) break;
         done += 1;
         $("tracking-progress").value = done;
         if (!result.tracked) {
@@ -1878,40 +1831,6 @@ async function propagateSelectedLayer() {
           break;
         }
         layer = result.layer;
-        hint = result.hintLayer || layer;
-        if (wantsReseed) {
-          lastAttempt = target.frameIndex;
-          const plan = result.detection ? planDriftCorrection(result.detection.polygon, layer.polygon) : null;
-          if (plan) {
-            const span = target.frameIndex - lastDetection;
-            if (TRACKING_DRIFT_CORRECTION && span > 0) {
-              for (const entry of pendingCorrection) {
-                const fraction = (entry.frameIndex - lastDetection) / span;
-                entry.layer.polygon = shiftPolygon(entry.layer.polygon, plan, fraction);
-              }
-              if (pendingCorrection.length) batch.corrected = (batch.corrected || 0) + pendingCorrection.length;
-            }
-            // The flow cannot follow the subject changing shape, so the detected
-            // outline becomes the new reference and the anchor.
-            layer = {
-              ...layer,
-              polygon: result.detection.polygon.map(([x, y]) => [x, y]),
-              brushEdits: [],
-              manualBlank: false,
-              trackingSeedArea: polygonArea(result.detection.polygon),
-            };
-            hint = structuredClone(layer);
-            anchorTarget = target;
-            anchorLayer = structuredClone(layer);
-            lastDetection = target.frameIndex;
-            batch.reseeded = (batch.reseeded || 0) + 1;
-          } else {
-            // A detection that jumped somewhere else or changed size is not a
-            // reference: keep the flow result and try again in N frames.
-            batch.rejected = (batch.rejected || 0) + 1;
-          }
-          pendingCorrection = [];
-        }
         if (snapDetections) {
           const snapped = snapLayerToDetections(layer, target);
           if (snapped) layer = { ...layer, polygon: snapped.polygon, brushEdits: snapped.brushEdits, trackingSnap: "detection", trackingSnapScore: snapped.score };
@@ -1924,8 +1843,6 @@ async function propagateSelectedLayer() {
         delete target.trackingLost;
         if (target.status !== "approved" && target.status !== "rejected") target.status = "edited";
         batch.added.push({ target, layer: added });
-        pendingCorrection.push({ frameIndex: target.frameIndex, layer: added });
-        previous = target;
         currentTarget = null;
         // Yield even in fixed-position mode so cancel and progress can render.
         await yieldTrackingStep();
@@ -1954,14 +1871,11 @@ async function propagateSelectedLayer() {
         reason: stopReasonText(stopReason),
       },
     );
-    const reseedNote = batch.reseeded
-      ? ` ${t("tracking.reseeded", { count: batch.reseeded, corrected: batch.corrected || 0 })}`
-      : "";
     const sam2Note = batch.sam2
       ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}`
       : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}`
         : batch.sam2Info ? ` ${batch.sam2Info}` : "";
-    const message = failure || `${summary}${reseedNote}${sam2Note}`;
+    const message = failure || `${summary}${sam2Note}`;
     setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
@@ -2007,15 +1921,10 @@ if (isWebMode()) {
   state.tracking.server = false;
   syncTrackingControls();
 } else {
-  fetch(apiUrl("/api/tracking")).then((response) => response.ok ? response.json() : null).then((result) => {
-    state.tracking.server = result?.ok === true;
-    state.tracking.available = true;
-    syncTrackingControls();
-  }).catch(() => {
-    state.tracking.server = false;
-    state.tracking.available = true;
-    syncTrackingControls();
-  });
+  // The panel exists in every mode; whether a run can work depends on SAM 2.
+  state.tracking.available = true;
+  state.tracking.server = false;
+  syncTrackingControls();
   fetch(apiUrl("/api/sam2")).then((response) => response.ok ? response.json() : null).then((result) => {
     state.sam2 = { available: Boolean(result?.available), device: result?.device || "" };
     document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);

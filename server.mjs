@@ -16,7 +16,6 @@ import os from "node:os";
 const detectorWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.detector_worker", label: "Anime NSFW" });
 const optimizerWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.optimizer_worker", label: "Pillow" });
 const gifWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.gif_worker", label: "GIF" });
-const trackingWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.tracking", label: "Tracking" });
 // SAM 2 lives in its own CUDA environment: torch is not a dependency of the app.
 const sam2Python = (() => {
   const local = process.platform === "win32"
@@ -63,62 +62,6 @@ async function detect(request, response) {
       message: error instanceof Error ? error.message : "Error desconocido en el detector.",
       hint: "Instala ultralytics y coloca models\\nsfw-anime-xl-x1280.pt; la revisión manual sigue disponible.",
     });
-  }
-}
-
-async function reseedDetection(imagePath, payload) {
-  try {
-    const wanted = Array.isArray(payload.reseedClasses) ? payload.reseedClasses.filter(Boolean) : [];
-    const result = await detectorWorker.request({
-      imagePath,
-      threshold: clamp(payload.reseedThreshold, 0.01, 0.99, 0.5),
-      classes: wanted,
-      detailed: false,
-      aggressive: false,
-    });
-    const detections = (result.detections || []).filter((entry) => Array.isArray(entry.polygon) && entry.polygon.length >= 3);
-    if (!detections.length) return null;
-    const matching = wanted.length ? detections.filter((entry) => wanted.includes(entry.class)) : detections;
-    const pool = matching.length ? matching : detections;
-    pool.sort((left, right) => (Number(right.score) || 0) - (Number(left.score) || 0));
-    const best = pool[0];
-    return { class: best.class, score: Number(best.score) || 0, polygon: best.polygon, box: best.box };
-  } catch {
-    return null;
-  }
-}
-
-async function trackLayer(request, response) {
-  try {
-    const payload = await readJsonBody(request);
-    if (!payload.layer || !["motion", "fixed"].includes(payload.method)) throw new Error("Invalid tracking request.");
-    const previous = decodeDataUrl(payload.previous);
-    const following = decodeDataUrl(payload.following);
-    const anchor = payload.anchor && payload.anchorLayer ? decodeDataUrl(payload.anchor) : null;
-    const reseed = payload.reseed === true;
-    const run = (anchorPath) => withTemporaryImage({ ...previous, prefix: "censor-track-" }, ({ imagePath: previousPath }) =>
-      withTemporaryImage({ ...following, prefix: "censor-track-" }, async ({ imagePath: followingPath }) => {
-        const tracked = await trackingWorker.request({
-          previousPath,
-          followingPath,
-          layer: payload.layer,
-          method: payload.method,
-                    confidence: payload.confidence,
-                    anchorPath,
-                    anchorLayer: payload.anchorLayer,
-                    hintLayer: payload.hintLayer,
-                  });
-        // The flow keeps the outline it started with, so on reseed frames the
-        // detector is asked for the subject's current shape in the same trip.
-        if (!reseed) return tracked;
-        return { ...tracked, detection: await reseedDetection(followingPath, payload) };
-      }));
-    const result = anchor
-      ? await withTemporaryImage({ ...anchor, prefix: "censor-track-anchor-" }, ({ imagePath }) => run(imagePath))
-      : await run(undefined);
-    sendJson(response, 200, { ...result, ok: true });
-  } catch (error) {
-    sendJson(response, 500, { ok: false, message: error instanceof Error ? error.message : "Tracking failed." });
   }
 }
 
@@ -362,8 +305,6 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/detect") return detect(request, response);
-    if (request.method === "GET" && request.url === "/api/tracking") return sendJson(response, 200, { ok: true });
-    if (request.method === "POST" && request.url === "/api/tracking") return trackLayer(request, response);
     if (request.method === "GET" && request.url === "/api/sam2") return sam2Status(response);
     if (request.method === "POST" && request.url === "/api/sam2/track") return sam2Track(request, response);
     if (request.method === "POST" && request.url === "/api/model/unload") return unloadModel(request, response);
@@ -394,7 +335,6 @@ process.once("exit", () => {
   detectorWorker.stop();
   optimizerWorker.stop();
   gifWorker.stop();
-  trackingWorker.stop();
 });
 
 server.listen(port, "127.0.0.1", () => {

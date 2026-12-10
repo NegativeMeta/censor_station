@@ -52,3 +52,12 @@ export function polygonBounds(polygon) {
   if (!Number.isFinite(x1)) return null;
   return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
 }
+
+export function polygonArea(polygon) {
+  // Shoelace: the area a polygon encloses, in pixels.
+  let total = 0;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    total += polygon[previous][0] * polygon[index][1] - polygon[index][0] * polygon[previous][1];
+  }
+  return Math.abs(total) / 2;
+}
