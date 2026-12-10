@@ -1667,6 +1667,12 @@ async function sam2EncodeFrame(frame) {
   return { dataUrl: canvas.toDataURL("image/jpeg", 0.92), width, height, scale };
 }
 
+function sam2EncodeMask(layer, meta) {
+  // createMaskCanvas renders the polygon plus the brush strokes, so a painted
+  // layer seeds the predictor exactly as the user sees it.
+  return createMaskCanvas(layer, meta.width, meta.height, meta.scale).toDataURL("image/png");
+}
+
 async function postSam2(body) {
   const response = await fetch(apiUrl("/api/sam2/track"), {
     method: "POST",
@@ -1728,6 +1734,7 @@ async function propagateSelectedLayer() {
         sam2Layers = await propagateWithSam2({
           paths, seed, item,
           encodeFrame: sam2EncodeFrame,
+          encodeMask: sam2EncodeMask,
           post: postSam2,
           isCancelled: () => state.tracking.cancel,
           onProgress: (count) => {

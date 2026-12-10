@@ -291,6 +291,13 @@ async function sam2Track(request, response) {
     }
     const start = Number(payload.startIndex) || 0;
     const indices = Array.isArray(payload.frameIndices) ? payload.frameIndices : null;
+    // A painted layer has brush strokes but no outline, so the seed travels as
+    // a rendered mask when the app can produce one.
+    let seedMaskPath = null;
+    if (typeof payload.seedMask === "string" && payload.seedMask.startsWith("data:image/")) {
+      seedMaskPath = path.join(directory, "seed.png");
+      await fs.writeFile(seedMaskPath, decodeDataUrl(payload.seedMask).data);
+    }
     const result = await sam2Worker.request({
       cmd: "propagate",
       framesDir: directory,
@@ -298,6 +305,7 @@ async function sam2Track(request, response) {
       height: Number(payload.height),
       seedFrame: Math.max(0, Math.min(frames.length - 1, Number(payload.seedFrame) || 0)),
       seedPolygon: payload.seedPolygon || [],
+      seedMaskPath,
     });
     // The worker counts frames from zero inside the chunk; the app needs the
     // sequence indices it asked for, which are not always ascending.

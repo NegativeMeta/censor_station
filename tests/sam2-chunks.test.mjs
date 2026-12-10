@@ -15,9 +15,10 @@ function fakePost() {
   const post = async (body) => {
     calls.push(body);
     const polygons = {};
+    const seed = body.seedPolygon || [[0, 0], [10, 0], [10, 10], [0, 10]];
     body.frames.forEach((_, index) => {
       // A believable answer: the outline sits where that frame is.
-      polygons[String(body.frameIndices[index])] = body.seedPolygon.map(([x, y]) => [x + index, y]);
+      polygons[String(body.frameIndices[index])] = seed.map(([x, y]) => [x + index, y]);
     });
     return { polygons };
   };
@@ -111,6 +112,26 @@ test("an empty answer stops the chain instead of looping forever", async () => {
   });
   assert.equal(requests, 1);
   assert.equal(layers.size, 0);
+});
+
+test("the first chunk of every path is seeded with the rendered mask", async () => {
+  const { post, calls } = fakePost();
+  const MASK = "data:image/png;base64,AAA";
+  await propagateWithSam2({
+    paths: [frames(11, 14), [9, 8, 7].map((frameIndex) => ({ frameIndex }))],
+    seed: { polygon: [] },
+    item: { frameIndex: 10 },
+    encodeFrame,
+    encodeMask: async () => MASK,
+    post,
+    chunkSize: 2,
+  });
+  assert.equal(calls.length, 4, "two chunks per direction");
+  assert.equal(calls[0].seedMask, MASK, "the painted layer travels as a mask");
+  assert.equal(calls[0].seedPolygon, undefined);
+  assert.ok(calls[1].seedPolygon, "later chunks carry the outline the model produced");
+  assert.equal(calls[1].seedMask, undefined);
+  assert.equal(calls[2].seedMask, MASK, "the backward path restarts from the real mask");
 });
 
 test("both directions are covered from the same seed frame", async () => {

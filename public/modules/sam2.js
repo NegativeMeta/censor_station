@@ -15,6 +15,7 @@ export const SAM2_CHUNK = 16;
  * @param seed       layer whose polygon seeds the first chunk
  * @param item       frame the seed belongs to
  * @param encodeFrame async (frame) => {dataUrl, width, height, scale}
+ * @param encodeMask  async (layer, meta) => PNG data URL of the seed mask
  * @param post       async (body) => {polygons: {index: [[x, y], ...]}}
  * @returns Map of frame index to polygon, in the app's coordinates
  */
@@ -23,6 +24,7 @@ export async function propagateWithSam2({
   seed,
   item,
   encodeFrame,
+  encodeMask,
   post,
   chunkSize = SAM2_CHUNK,
   onProgress,
@@ -33,7 +35,7 @@ export async function propagateWithSam2({
 
   for (const path of paths) {
     if (!path?.length) continue;
-    let carry = { frame: item, polygon: seed.polygon };
+    let carry = { frame: item, polygon: seed.polygon, layer: seed };
     let position = 0;
     while (position < path.length) {
       if (cancelled()) return layers;
@@ -46,16 +48,22 @@ export async function propagateWithSam2({
         encoded.push(shot.dataUrl);
         meta = shot;
       }
-      const result = await post({
+      const body = {
         frames: encoded,
         // Backward propagation walks descending indices, so the request names
         // the frame of every slot instead of assuming they go up from a start.
         frameIndices: chunk.map((frame) => frame.frameIndex),
         seedFrame: 0,
-        seedPolygon: carry.polygon.map(([x, y]) => [x * meta.scale, y * meta.scale]),
         width: meta.width,
         height: meta.height,
-      });
+      };
+      if (carry.layer && encodeMask) {
+        // First chunk: the layer may be painted, so send its rendered mask.
+        body.seedMask = await encodeMask(carry.layer, meta);
+      } else {
+        body.seedPolygon = carry.polygon.map(([x, y]) => [x * meta.scale, y * meta.scale]);
+      }
+      const result = await post(body);
       const inverse = 1 / meta.scale;
       let advanced = 0;
       for (const [key, polygon] of Object.entries(result?.polygons || {})) {

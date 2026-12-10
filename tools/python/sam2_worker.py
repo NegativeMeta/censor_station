@@ -68,19 +68,34 @@ def outline(mask: np.ndarray) -> list[list[float]]:
     return [[float(x), float(y)] for x, y in approx.reshape(-1, 2)]
 
 
+def seed_mask(payload: dict, width: int, height: int) -> np.ndarray:
+    """Prefer the rendered mask: a painted layer has strokes, not an outline."""
+    path = payload.get("seedMaskPath")
+    if path:
+        image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        if image is not None:
+            if image.shape[1] != width or image.shape[0] != height:
+                image = cv2.resize(image, (width, height), interpolation=cv2.INTER_NEAREST)
+            return image > 127
+    return raster(payload.get("seedPolygon") or [], width, height)
+
+
 def propagate(payload: dict) -> dict:
     directory = payload.get("framesDir")
     if not directory or not Path(directory).is_dir():
         raise ValueError("No se recibió una carpeta de frames válida.")
     width = int(payload["width"])
     height = int(payload["height"])
-    seed_polygon = payload.get("seedPolygon") or []
     seed_frame = int(payload.get("seedFrame") or 0)
+    mask = seed_mask(payload, width, height)
+    if not mask.any():
+        # An empty seed makes the predictor answer nothing at all, which the app
+        # would report as "no layers" instead of the real problem.
+        raise ValueError("La máscara semilla está vacía.")
 
     state = predictor().init_state(video_path=str(directory), offload_video_to_cpu=True,
                                    offload_state_to_cpu=True)
-    predictor().add_new_mask(inference_state=state, frame_idx=seed_frame, obj_id=1,
-                             mask=raster(seed_polygon, width, height))
+    predictor().add_new_mask(inference_state=state, frame_idx=seed_frame, obj_id=1, mask=mask)
 
     polygons: dict[str, list] = {}
     started = time.perf_counter()
