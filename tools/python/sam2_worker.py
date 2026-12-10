@@ -15,6 +15,9 @@ import sys
 import time
 from pathlib import Path
 
+# SAM 2 draws a tqdm bar per chunk; on a 168-frame pass that is pure log noise.
+os.environ.setdefault("TQDM_DISABLE", "1")
+
 import cv2
 import numpy as np
 import torch
