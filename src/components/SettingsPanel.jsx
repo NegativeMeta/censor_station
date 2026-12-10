@@ -78,17 +78,17 @@ export function SettingsPanel() {
         <input id="brush-size" type="range" min="4" max="120" value={sliderNumber(brushSizeValue, 24)} disabled />
         <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><HelpTip textKey="controls.thresholdHelp" label="Ayuda sobre el umbral automático">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</HelpTip></span><output id="threshold-value">{thresholdValue.value}</output></div>
         <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
-        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><HelpTip textKey="controls.scanLevelHelp" label="Ayuda sobre la intensidad del escaneo">1 = una pasada, rápido. 2 = mosaicos y zoom, equilibrado. 3 = añade barrido por cuadrantes, lo más agresivo (más lento y con más falsos positivos).</HelpTip></span><output id="scan-level-value">{scanLevelLabel.value}</output></div>
+        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><HelpTip textKey="controls.scanLevelHelp" label="Ayuda sobre la intensidad del escaneo">Rápido mira la imagen una sola vez. Equilibrado también se acerca a las zonas dudosas. A fondo revisa cada rincón: tarda más y puede marcar cosas que estaban bien.</HelpTip></span><output id="scan-level-value">{scanLevelLabel.value}</output></div>
         <input id="scan-level" type="range" min="1" max="3" step="1" value={sliderNumber(scanLevelValue, 2)} />
         <div hidden>
-          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><HelpTip textKey="controls.maskThresholdHelp" label="Ayuda sobre la precisión del contorno">Ciñe el borde al cuerpo subiendo el valor. Reanaliza para aplicarlo.</HelpTip></span><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
+          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-threshold" data-i18n="controls.maskThreshold">Precisión del contorno</label><HelpTip textKey="controls.maskThresholdHelp" label="Ayuda sobre la precisión del contorno">Ajusta el borde más al cuerpo. Después vuelve a analizar para verlo.</HelpTip></span><output id="mask-threshold-value">{maskThresholdValue.value}</output></div>
           <input id="mask-threshold" type="range" min="45" max="90" value={sliderNumber(maskThresholdValue, 90)} />
-          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><HelpTip textKey="controls.maskInsetHelp" label="Ayuda sobre el ajuste interior">Recorta un poco el borde de las máscaras automáticas.</HelpTip></span><output id="mask-inset-value">{maskInsetValue.value}</output></div>
+          <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="mask-inset" data-i18n="controls.maskInset">Ajuste interior</label><HelpTip textKey="controls.maskInsetHelp" label="Ayuda sobre el ajuste interior">Recorta un poco el borde de la zona automática para no tapar de más.</HelpTip></span><output id="mask-inset-value">{maskInsetValue.value}</output></div>
           <input id="mask-inset" type="range" min="0" max="4" step="1" value={sliderNumber(maskInsetValue, 1)} />
         </div>
       </div>
       <div id="censor-parts" className="censor-settings-group">
-        <span className="field-label-row"><label className="field-label censor-settings-label" data-i18n="classes.title">Partes a censurar</label><HelpTip textKey="classes.help" label="Ayuda sobre las partes a censurar">Activa o desactiva las partes detectables antes de analizar la carpeta.</HelpTip></span>
+        <span className="field-label-row"><label className="field-label censor-settings-label" data-i18n="classes.title">Partes a censurar</label><HelpTip textKey="classes.help" label="Ayuda sobre las partes a censurar">Elige qué partes quieres que se detecten. Puedes cambiarlo cuando quieras.</HelpTip></span>
         <div id="class-options" className="check-grid" />
       </div>
       <div id="censor-type" className="censor-settings-group">
@@ -111,7 +111,7 @@ export function SettingsPanel() {
       </Accordion>
 
       <Accordion id="tracking-controls" titleKey="tracking.title" title="FRAME TRACKING" className="tracking-accordion">
-        <span className="field-label-row"><HelpTip textKey="tracking.help" label="Ayuda sobre el seguimiento de frames">Propagate the selected layer from this frame. Results need review.</HelpTip></span>
+        <span className="field-label-row"><HelpTip textKey="tracking.help" label="Ayuda sobre el seguimiento de frames">Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.</HelpTip></span>
         <label className="field-label" htmlFor="tracking-direction" data-i18n="tracking.direction">Direction</label>
         <select id="tracking-direction" className="select"><option value="both" data-i18n="tracking.both">Both directions</option><option value="forward" data-i18n="tracking.forward">Forward</option><option value="backward" data-i18n="tracking.backward">Backward</option></select>
         <label className="field-label" htmlFor="tracking-method" data-i18n="tracking.method">Method</label>
@@ -131,7 +131,7 @@ export function SettingsPanel() {
       </dialog>
 
       <Accordion id="gif-export" titleKey="gif.export" title="GIF EXPORT">
-        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="gif-target-size" data-i18n="gif.target">Target file size</label><HelpTip textKey="gif.targetHelp" label="Ayuda sobre el tamaño objetivo del GIF">0 keeps the original resolution. A limit tries smaller resolutions without removing frames.</HelpTip></span><output id="gif-target-size-value">16 MB</output></div>
+        <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="gif-target-size" data-i18n="gif.target">Target file size</label><HelpTip textKey="gif.targetHelp" label="Ayuda sobre el tamaño objetivo del GIF">0 mantiene el tamaño original. Si pones un límite, se prueban tamaños más pequeños sin quitar fotogramas.</HelpTip></span><output id="gif-target-size-value">16 MB</output></div>
         <input id="gif-target-size" type="range" min="0" max="100" step="1" value={gifTargetValue.value} />
         <p id="gif-export-result" className="help" aria-live="polite" />
       </Accordion>
