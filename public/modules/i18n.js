@@ -249,6 +249,17 @@ for (const [language, label] of Object.entries(TRACKING_SAM2_WASM)) {
   TRANSLATIONS[language]["tracking.sam2Wasm"] = label;
 }
 
+// The mask left the subject: stop rather than paint the whole body.
+const TRACKING_SAM2_STOPPED = {
+  en: "Tracking stopped at frame {frame}: the mask jumped to the whole body. Paint the area again on that frame and continue from there.",
+  es: "El seguimiento se detuvo en el frame {frame}: la máscara saltó al cuerpo entero. Repinta la zona en ese frame y sigue desde ahí.",
+  ja: "フレーム {frame} で追跡を停止しました: マスクが全身に広がりました。そのフレームで範囲を描き直してから続けてください。",
+  zh: "在第 {frame} 帧停止跟踪：蒙版扩展到整个身体。请在该帧重新绘制区域后再继续。",
+};
+for (const [language, label] of Object.entries(TRACKING_SAM2_STOPPED)) {
+  TRANSLATIONS[language]["tracking.sam2Stopped"] = label;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

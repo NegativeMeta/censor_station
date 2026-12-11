@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob } from "../src/sam2Web.js";
+
+test("the prompt box never grows past the seed", () => {
+  // A mask that swallowed the whole frame must not ask for a bigger subject.
+  const box = promptBox({ minX: 0, minY: 0, maxX: 250, maxY: 250 }, 100, 60);
+  assert.ok(box.maxX - box.minX <= 100 * TRACK_LIMITS.side + 1e-9);
+  assert.ok(box.maxY - box.minY <= 60 * TRACK_LIMITS.side + 1e-9);
+});
+
+test("the clamp keeps the box centred on the mask", () => {
+  const box = promptBox({ minX: 20, minY: 20, maxX: 220, maxY: 120 }, 50, 50);
+  const middle = (box.minX + box.maxX) / 2;
+  assert.equal(Math.round(middle), 120);
+  assert.equal(Math.round(box.maxX - box.minX), Math.round(50 * TRACK_LIMITS.side));
+});
+
+test("a mask within the seed only gets the small margin", () => {
+  const box = promptBox({ minX: 10, minY: 10, maxX: 110, maxY: 70 }, 200, 200);
+  assert.equal(Math.round(box.maxX - box.minX), 106);
+  assert.equal(Math.round(box.maxY - box.minY), 64);
+});
+
+test("a mask that jumps past the limit counts as drift", () => {
+  assert.equal(maskDrifted(2400, 1000), true);
+  assert.equal(maskDrifted(2100, 1000), false);
+  // Nothing to compare on the first frame.
+  assert.equal(maskDrifted(5000, null), false);
+});
+
+test("a mask that loses most of the subject counts as drift", () => {
+  assert.equal(maskDrifted(150, 1000), true);
+  // A subject that moves closer or further changes area gradually, not at once.
+  assert.equal(maskDrifted(400, 1000), false);
+});
+
+test("a speck beside the subject is dropped", () => {
+  // 10x10 frame: a 3x3 blob and a single stray pixel far from it.
+  const mask = new Uint8Array(100);
+  for (let y = 2; y < 5; y += 1) for (let x = 2; x < 5; x += 1) mask[y * 10 + x] = 1;
+  mask[9 * 10 + 9] = 1;
+  const kept = largestBlob(mask, 10, 10);
+  assert.equal(kept[9 * 10 + 9], 0);
+  assert.equal(kept.reduce((sum, value) => sum + value, 0), 9);
+});
+
+test("an empty mask stays empty", () => {
+  assert.equal(largestBlob(new Uint8Array(100), 10, 10).reduce((sum, value) => sum + value, 0), 0);
+});

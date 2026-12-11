@@ -33,7 +33,52 @@ const STD = [0.229, 0.224, 0.225];
 
 let runtime = null;
 let loading = null;
-const status = { state: "idle", device: "", error: "", note: "" };
+const status = { state: "idle", device: "", error: "", note: "", stoppedAt: null };
+
+/**
+ * The prompt for the next frame is the previous mask's box, which makes the
+ * box and the mask feed each other: every frame the box grows a little and
+ * segments a little more. A subject does not grow, so the box may not either.
+ */
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25 };
+
+/** Box for the next frame, in mask pixels, never past the seed's size. */
+export function promptBox(bounds, seedWidth, seedHeight) {
+  const padX = (bounds.maxX - bounds.minX) * TRACK_LIMITS.pad;
+  const padY = (bounds.maxY - bounds.minY) * TRACK_LIMITS.pad;
+  let minX = bounds.minX - padX;
+  let maxX = bounds.maxX + padX;
+  let minY = bounds.minY - padY;
+  let maxY = bounds.maxY + padY;
+  const limitX = seedWidth * TRACK_LIMITS.side;
+  const limitY = seedHeight * TRACK_LIMITS.side;
+  if (maxX - minX > limitX) {
+    const middle = (minX + maxX) / 2;
+    minX = middle - limitX / 2;
+    maxX = middle + limitX / 2;
+  }
+  if (maxY - minY > limitY) {
+    const middle = (minY + maxY) / 2;
+    minY = middle - limitY / 2;
+    maxY = middle + limitY / 2;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * True when the mask left the subject: it either swallowed far more than the
+ * frame before it, or lost almost all of it.
+ */
+export function maskDrifted(area, previousArea) {
+  if (!previousArea) return false;
+  return area > previousArea * TRACK_LIMITS.growth || area < previousArea * TRACK_LIMITS.shrink;
+}
+
+function maskArea(mask) {
+  let count = 0;
+  for (const value of mask) if (value) count += 1;
+  return count;
+}
 
 /** The features this browser can actually give a device, or null without WebGPU. */
 async function gpuFeatures() {
@@ -124,6 +169,40 @@ function pixelsFor(image) {
   return pixels;
 }
 
+/**
+ * Keeps only the largest 4-connected blob. The decoder can leave a speck
+ * beside the subject, and the outline must not be traced around the speck.
+ */
+export function largestBlob(mask, width, height) {
+  const seen = new Uint8Array(mask.length);
+  const stack = new Int32Array(mask.length);
+  let best = null;
+  for (let start = 0; start < mask.length; start += 1) {
+    if (!mask[start] || seen[start]) continue;
+    let top = 0;
+    stack[top] = start;
+    top += 1;
+    seen[start] = 1;
+    const blob = [];
+    while (top > 0) {
+      top -= 1;
+      const at = stack[top];
+      blob.push(at);
+      const x = at % width;
+      const y = (at - x) / width;
+      if (x > 0 && mask[at - 1] && !seen[at - 1]) { seen[at - 1] = 1; stack[top] = at - 1; top += 1; }
+      if (x < width - 1 && mask[at + 1] && !seen[at + 1]) { seen[at + 1] = 1; stack[top] = at + 1; top += 1; }
+      if (y > 0 && mask[at - width] && !seen[at - width]) { seen[at - width] = 1; stack[top] = at - width; top += 1; }
+      if (y < height - 1 && mask[at + width] && !seen[at + width]) { seen[at + width] = 1; stack[top] = at + width; top += 1; }
+    }
+    if (!best || blob.length > best.length) best = blob;
+  }
+  if (!best) return mask;
+  const kept = new Uint8Array(mask.length);
+  for (const at of best) kept[at] = 1;
+  return kept;
+}
+
 function bestMask(logits, scores, count) {
   let best = 0;
   for (let index = 1; index < count; index += 1) {
@@ -134,7 +213,7 @@ function bestMask(logits, scores, count) {
   for (let index = 0; index < mask.length; index += 1) {
     mask[index] = logits[offset + index] > 0 ? 1 : 0;
   }
-  return mask;
+  return largestBlob(mask, MASK_SIZE, MASK_SIZE);
 }
 
 /** Moore-neighbour tracing of the largest blob, in mask pixels. */
@@ -354,6 +433,11 @@ async function propagate(body, shots) {
 
   const polygons = {};
   const started = performance.now();
+  // The seed box is the only fixed reference: everything is measured against it.
+  const seedWidth = ((box[2] - box[0]) * MASK_SIZE) / SIZE;
+  const seedHeight = ((box[3] - box[1]) * MASK_SIZE) / SIZE;
+  let previousArea = null;
+  status.stoppedAt = null;
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
     const { mask, scores, polygon } = await runOne(image, box, width, height);
@@ -362,24 +446,29 @@ async function propagate(body, shots) {
       for (const value of mask) if (value) positives += 1;
       status.lastFrame = { scores, positives, points: polygon.length, size: [width, height], box };
     }
+    const area = maskArea(mask);
+    // A jump this large is the mask leaving the subject, and dragging it on
+    // would paint the whole body. Stop and say where.
+    if (maskDrifted(area, previousArea)) {
+      status.stoppedAt = { frame: indices[index], previous: previousArea, area };
+      break;
+    }
     if (polygon.length >= 3) polygons[String(indices[index])] = polygon;
     const bounds = boundsOf(mask);
     if (bounds) {
       // boundsOf works on the 256² mask and the prompt box lives in the 1024²
-      // frame: without the scale the next box is a quarter of the subject and
-      // every frame after it shrinks.
+      // frame: without the scale the next box is a quarter of the subject.
+      const next = promptBox(bounds, seedWidth, seedHeight);
       const step = SIZE / MASK_SIZE;
-      const padX = (bounds.maxX - bounds.minX) * 0.06;
-      const padY = (bounds.maxY - bounds.minY) * 0.06;
-      box = [
-        (bounds.minX - padX) * step,
-        (bounds.minY - padY) * step,
-        (bounds.maxX + padX) * step,
-        (bounds.maxY + padY) * step,
-      ];
+      box = [next.minX * step, next.minY * step, next.maxX * step, next.maxY * step];
     }
+    previousArea = area;
   }
-  return { polygons, msPerFrame: Math.round((performance.now() - started) / Math.max(1, frames.length)) };
+  return {
+    polygons,
+    msPerFrame: Math.round((performance.now() - started) / Math.max(1, frames.length)),
+    stoppedAt: status.stoppedAt ? status.stoppedAt.frame : null,
+  };
 }
 
 export function createSam2Web() {

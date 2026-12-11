@@ -1697,6 +1697,10 @@ async function postSam2(body, shots) {
     const sam2State = browser.status?.() || {};
     if (sam2State.device) state.sam2 = { ...state.sam2, device: sam2State.device };
     if (sam2State.note) setNotice(t("tracking.sam2Wasm"), "warn");
+    // The tracker stops instead of dragging a mask that left the subject.
+    if (sam2State.stoppedAt !== null && sam2State.stoppedAt !== undefined) {
+      setNotice(t("tracking.sam2Stopped", { frame: sam2State.stoppedAt + 1 }), "warn");
+    }
     return result;
   }
   const response = await fetch(apiUrl("/api/sam2/track"), {
