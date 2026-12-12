@@ -16,17 +16,6 @@ import os from "node:os";
 const detectorWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.detector_worker", label: "Anime NSFW" });
 const optimizerWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.optimizer_worker", label: "Pillow" });
 const gifWorker = createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.gif_worker", label: "GIF" });
-// SAM 2 lives in its own CUDA environment: torch is not a dependency of the app.
-const sam2Python = (() => {
-  const local = process.platform === "win32"
-    ? path.join(__dirname, ".venv-sam2", "Scripts", "python.exe")
-    : path.join(__dirname, ".venv-sam2", "bin", "python");
-  return existsSync(local) ? local : null;
-})();
-const sam2Worker = sam2Python
-  ? createPythonWorker({ projectRoot: __dirname, moduleName: "tools.python.sam2_worker", label: "SAM 2", pythonExecutable: sam2Python })
-  : null;
-const MAX_SAM2_REQUEST_BYTES = 384 * 1024 * 1024;
 const MAX_GIF_ASSEMBLY_REQUEST_BYTES = 1024 * 1024 * 1024;
 
 const mimeTypes = {
@@ -203,72 +192,6 @@ async function gifAssemble(request, response) {
   }
 }
 
-async function sam2Status(response) {
-  if (!sam2Worker) return sendJson(response, 200, { ok: true, available: false, reason: "missing-env" });
-  try {
-    const info = await sam2Worker.request({ cmd: "status" });
-    sendJson(response, 200, { ok: true, available: Boolean(info.checkpointPresent), ...info });
-  } catch (error) {
-    sendJson(response, 200, { ok: true, available: false, reason: String(error instanceof Error ? error.message : error) });
-  }
-}
-
-async function sam2Track(request, response) {
-  if (!sam2Worker) {
-    sendJson(response, 501, {
-      ok: false,
-      code: "SAM2_UNAVAILABLE",
-      message: "SAM 2 no está instalado.",
-      hint: "Crea .venv-sam2 con torch CUDA y el checkpoint sam2.1_hiera_tiny.pt.",
-    });
-    return;
-  }
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "censor-sam2-"));
-  try {
-    const payload = await readJsonBody(request, MAX_SAM2_REQUEST_BYTES);
-    const frames = Array.isArray(payload.frames) ? payload.frames : [];
-    if (!frames.length) throw new Error("La solicitud no trae frames.");
-    for (let index = 0; index < frames.length; index += 1) {
-      const { data } = decodeDataUrl(frames[index]);
-      await fs.writeFile(path.join(directory, `${String(index).padStart(5, "0")}.jpg`), data);
-    }
-    const start = Number(payload.startIndex) || 0;
-    const indices = Array.isArray(payload.frameIndices) ? payload.frameIndices : null;
-    // A painted layer has brush strokes but no outline, so the seed travels as
-    // a rendered mask when the app can produce one.
-    let seedMaskPath = null;
-    if (typeof payload.seedMask === "string" && payload.seedMask.startsWith("data:image/")) {
-      seedMaskPath = path.join(directory, "seed.png");
-      await fs.writeFile(seedMaskPath, decodeDataUrl(payload.seedMask).data);
-    }
-    const result = await sam2Worker.request({
-      cmd: "propagate",
-      framesDir: directory,
-      width: Number(payload.width),
-      height: Number(payload.height),
-      seedFrame: Math.max(0, Math.min(frames.length - 1, Number(payload.seedFrame) || 0)),
-      seedPolygon: payload.seedPolygon || [],
-      seedMaskPath,
-    });
-    console.log("[SAM2]", frames.length, "frames", result.msPerFrame, "ms/frame",
-      Object.keys(result.polygons || {}).length, "polygons");
-    // The worker counts frames from zero inside the chunk; the app needs the
-    // sequence indices it asked for, which are not always ascending.
-    const polygons = {};
-    for (const [index, polygon] of Object.entries(result.polygons || {})) {
-      const slot = Number(index);
-      const frameIndex = indices ? indices[slot] : start + slot;
-      if (frameIndex === undefined) continue;
-      polygons[String(frameIndex)] = polygon;
-    }
-    sendJson(response, 200, { ok: true, polygons, msPerFrame: result.msPerFrame, device: result.device });
-  } catch (error) {
-    sendJson(response, 500, { ok: false, message: error instanceof Error ? error.message : "SAM 2 falló." });
-  } finally {
-    await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
 async function serveStatic(request, response) {
   const url = new URL(request.url, "http://localhost");
   const relative = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
@@ -305,8 +228,6 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/detect") return detect(request, response);
-    if (request.method === "GET" && request.url === "/api/sam2") return sam2Status(response);
-    if (request.method === "POST" && request.url === "/api/sam2/track") return sam2Track(request, response);
     if (request.method === "POST" && request.url === "/api/model/unload") return unloadModel(request, response);
     if (request.method === "POST" && request.url === "/api/optimize") return optimize(request, response);
     if (request.method === "POST" && request.url === "/api/gif/extract") return gifExtract(request, response);

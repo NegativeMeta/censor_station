@@ -1687,9 +1687,10 @@ function sam2EncodeMask(layer, meta) {
 }
 
 async function postSam2(body, shots) {
+  // One implementation for every mode: SAM 2 runs in this tab, on the GPU when
+  // the browser has WebGPU and on the CPU otherwise.
   const browser = window.__censorStationSam2;
-  if (isWebMode() && browser) {
-    // No server in the web build: the same request runs in this tab.
+  if (browser) {
     const result = await browser.propagate(body, shots);
     if (!result?.polygons) throw new Error("SAM 2 en el navegador no devolvió máscaras.");
     // The engine may drop from the GPU to the CPU while it runs, so the device
@@ -1706,14 +1707,7 @@ async function postSam2(body, shots) {
     }
     return result;
   }
-  const response = await fetch(apiUrl("/api/sam2/track"), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (!response.ok || !result.ok) throw new Error(result.message || "SAM 2 falló.");
-  return result;
+  throw new Error("SAM 2 no está disponible en este navegador.");
 }
 
 async function propagateSelectedLayer() {
@@ -1938,27 +1932,16 @@ for (const id of ["tracking-start", "tracking-end"]) $(id)?.addEventListener("in
 function cancelTracking() { state.tracking.cancel = true; $("tracking-cancel").disabled = true; }
 $("tracking-cancel")?.addEventListener("click", cancelTracking);
 $("tracking-dialog")?.addEventListener("cancel", (event) => { event.preventDefault(); cancelTracking(); });
-if (isWebMode()) {
+{
+  // Every mode segments with SAM 2 running in this tab: there is no server
+  // tracker to keep in step with it.
   state.tracking.available = true;
   state.tracking.server = false;
-  // The web build segments with SAM 2 running in this tab.
   const sam2State = window.__censorStationSam2?.status?.() || {};
   state.sam2 = { available: Boolean(window.__censorStationSam2), device: sam2State.device || "webgpu" };
   document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);
+  if (state.sam2.available) console.info("[CensorStation] SAM 2 listo en", state.sam2.device);
   syncTrackingControls();
-} else {
-  // The panel exists in every mode; whether a run can work depends on SAM 2.
-  state.tracking.available = true;
-  state.tracking.server = false;
-  syncTrackingControls();
-  fetch(apiUrl("/api/sam2")).then((response) => response.ok ? response.json() : null).then((result) => {
-    state.sam2 = { available: Boolean(result?.available), device: result?.device || "" };
-    document.documentElement.dataset.sam2 = JSON.stringify(state.sam2);
-    if (state.sam2.available) console.info("[CensorStation] SAM 2 listo en", state.sam2.device);
-  }).catch((error) => {
-    state.sam2 = { available: false, device: "" };
-    document.documentElement.dataset.sam2 = JSON.stringify({ available: false, error: String(error) });
-  });
 }
 
 const GLOBAL_STYLE_KEYS = ["mode", "padding", "pixelFrequency", "pixelShape", "pixelIrregularity", "blurRadius", "blurPasses", "lineCount", "lineThickness", "lineAngle", "glowRadius", "glowStrength"];

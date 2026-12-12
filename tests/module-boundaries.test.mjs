@@ -28,7 +28,9 @@ test("the controller imports shared state and visual modules", () => {
   assert.match(appSource, /from "\.\/modules\/runtime\.js"/);
   assert.match(appSource, /from "\.\/modules\/sam2\.js"/);
   assert.match(appSource, /propagateWithSam2/);
-  assert.match(appSource, /apiUrl\("\/api\/sam2\/track"\)/);
+  // One tracker for every mode: the browser module, never a server route.
+  assert.match(appSource, /window\.__censorStationSam2/);
+  assert.doesNotMatch(appSource, /\/api\/sam2\/track/);
   assert.match(appSource, /if \(isWebMode\(\)\) throw new Error\("El detector/);
   assert.doesNotMatch(appSource, /censor-global-state/);
 });
