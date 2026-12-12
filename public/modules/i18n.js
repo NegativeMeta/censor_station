@@ -282,6 +282,19 @@ for (const [language, label] of Object.entries(TRACKING_SAM2_UNSURE)) {
   TRANSLATIONS[language]["tracking.sam2Unsure"] = label;
 }
 
+// The bar carries the progress; these lines only say what it is doing.
+const TRACKING_METER = {
+  en: { running: "Following the subject…", stopped: "Stopped: paint this frame to continue", done: "Finished" },
+  es: { running: "Siguiendo el objeto…", stopped: "Detenido: repinta este frame para continuar", done: "Terminado" },
+  ja: { running: "対象を追跡中…", stopped: "停止しました: このフレームを描き直すと続行できます", done: "完了" },
+  zh: { running: "正在跟随目标…", stopped: "已停止：重新绘制此帧后继续", done: "完成" },
+};
+for (const [language, labels] of Object.entries(TRACKING_METER)) {
+  TRANSLATIONS[language]["tracking.meterRunning"] = labels.running;
+  TRANSLATIONS[language]["tracking.meterStopped"] = labels.stopped;
+  TRANSLATIONS[language]["tracking.meterDone"] = labels.done;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

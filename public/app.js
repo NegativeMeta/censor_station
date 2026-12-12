@@ -1544,6 +1544,25 @@ function syncTrackingControls() {
   $("tracking-undo").disabled = state.tracking.active || !hasRangeLayers;
 }
 
+/**
+ * The bar only ever grows with frames that really produced a layer, and it
+ * freezes where the run stopped instead of running to the end of the range.
+ */
+function setTrackingProgress(done, total, state = "running") {
+  const meter = $("tracking-meter");
+  if (!meter) return;
+  const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+  meter.dataset.state = state;
+  meter.style.setProperty("--progress", String(ratio));
+  // No frame numbers on purpose: the bar already says how far it got, and the
+  // panel below names the frame the user has to repaint.
+  const label = state === "stopped" ? "tracking.meterStopped" : state === "done" ? "tracking.meterDone" : "tracking.meterRunning";
+  const text = $("tracking-progress-text");
+  if (text) text.textContent = t(label);
+  void done;
+  void total;
+}
+
 function markTrackingFailed(target, batchId) {
   target.trackingLost = batchId;
   if (target.status !== "approved" && target.status !== "rejected") target.status = "pending";
@@ -1748,9 +1767,7 @@ async function propagateSelectedLayer() {
   state.tracking.history.push(batch);
   const dialog = $("tracking-dialog");
   $("tracking-cancel").disabled = false;
-  $("tracking-progress").max = total;
-  $("tracking-progress").value = 0;
-  $("tracking-progress-text").textContent = t("tracking.progress", { done: 0, total, frame: item.frameIndex + 1 });
+  setTrackingProgress(0, total);
   dialog.showModal();
   syncTrackingControls();
   let done = 0;
@@ -1775,10 +1792,10 @@ async function propagateSelectedLayer() {
           onPrepare: (done, totalFrames) => {
             // prepared counts the carry frame of every chunk, so it can pass the
             // total; clamp it so the counter never reads past the last frame.
-            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: Math.min(done, totalFrames), total: totalFrames });
+            setTrackingProgress(Math.min(done, totalFrames), totalFrames);
           },
           onProgress: (count) => {
-            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: Math.min(count, total), total });
+            setTrackingProgress(Math.min(count, total), total);
           },
         });
       } catch (error) {
@@ -1809,7 +1826,6 @@ async function propagateSelectedLayer() {
       for (const target of path) {
         if (state.tracking.cancel) break;
         currentTarget = target;
-        $("tracking-progress-text").textContent = t("tracking.progress", { done, total, frame: target.frameIndex + 1 });
         const sam2Polygon = sam2Layers?.get(target.frameIndex);
         let result = null;
         if (sam2Polygon?.length) {
@@ -1839,7 +1855,7 @@ async function propagateSelectedLayer() {
           break;
         }
         done += 1;
-        $("tracking-progress").value = done;
+        setTrackingProgress(done, total);
         if (!result.tracked) {
           markTrackingFailed(target, batch.id);
           batch.stopped.push(target);
@@ -1876,6 +1892,9 @@ async function propagateSelectedLayer() {
     }
   } finally {
     state.tracking.active = false;
+    // Freeze the bar where the run actually ended: on a stop it stays on the
+    // frame that broke, it does not sweep to the end of the range.
+    setTrackingProgress(done, total, batch.stopped.length || state.tracking.cancel ? "stopped" : "done");
     dialog.close();
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);

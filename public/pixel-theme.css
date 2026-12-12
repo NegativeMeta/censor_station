@@ -271,3 +271,38 @@ input[type='range'] { filter: none; accent-color: #df73bc; }
   border-top: 2px solid #864894;
 }
 .help-tip-pop.visible { display: block; }
+
+/* Tracking progress: chunky pixel bar, animated only while it is running. */
+.tracking-meter { display: grid; gap: 8px; margin: 12px 0; --progress: 0; }
+.tracking-meter-track {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  background: #150a22;
+  border: 2px solid #4a2d6b;
+  box-shadow: inset 0 0 0 2px #0c0715;
+  image-rendering: pixelated;
+}
+.tracking-meter-track > i {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc((100% - 4px) * var(--progress, 0));
+  background-image: repeating-linear-gradient(90deg, var(--neon-pink) 0 7px, #a855c9 7px 9px);
+  background-size: 18px 100%;
+  transition: width .18s steps(6, end);
+}
+.tracking-meter[data-state="running"] .tracking-meter-track > i {
+  animation: tracking-stripes .55s steps(3, end) infinite;
+}
+.tracking-meter[data-state="stopped"] .tracking-meter-track > i {
+  background-image: repeating-linear-gradient(90deg, #ffb347 0 7px, #cf8322 7px 9px);
+  animation: none;
+}
+.tracking-meter[data-state="stopped"] .tracking-meter-track { border-color: #cf8322; }
+@keyframes tracking-stripes {
+  from { background-position: 0 0; }
+  to { background-position: 18px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tracking-meter[data-state="running"] .tracking-meter-track > i { animation: none; }
+}

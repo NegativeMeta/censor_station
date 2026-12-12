@@ -125,8 +125,10 @@ export function SettingsPanel() {
 
       <dialog id="tracking-dialog" className="tracking-dialog" aria-labelledby="tracking-title">
         <h2 id="tracking-title" data-i18n="tracking.title">FRAME TRACKING</h2>
-        <p id="tracking-progress-text" aria-live="polite" />
-        <progress id="tracking-progress" max="1" value="0" />
+        <div className="tracking-meter" id="tracking-meter" data-state="idle" style={{ "--progress": 0 }}>
+          <div className="tracking-meter-track" aria-hidden="true"><i id="tracking-meter-fill" /></div>
+          <p id="tracking-progress-text" aria-live="polite" />
+        </div>
         <button id="tracking-cancel" className="button secondary" data-i18n="analysis.cancel">Cancel</button>
       </dialog>
 
