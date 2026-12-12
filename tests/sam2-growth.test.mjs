@@ -101,3 +101,17 @@ test("a frame with nothing analysed cannot judge the mask", () => {
   assert.equal(centerWithinDetections(square(0, 0, 10), [], "penis"), true);
   assert.equal(centerWithinDetections(square(0, 0, 10), [{ class: "nipple", polygon: square(500, 500, 20) }], "penis"), true);
 });
+
+import { scoreCollapsed } from "../src/sam2Web.js";
+
+test("the confidence drop is measured against the run, not against a constant", () => {
+  // Numbers from a real run: healthy frames hold 0.976-0.986, then the flash
+  // arrives and the score falls to 0.844 and 0.769.
+  const healthy = [0.977, 0.984, 0.985, 0.984, 0.986, 0.985];
+  const baseline = healthy.reduce((sum, value) => sum + value, 0) / healthy.length;
+  assert.equal(scoreCollapsed(0.984, baseline), false);
+  assert.equal(scoreCollapsed(0.844, baseline), true);
+  assert.equal(scoreCollapsed(0.769, baseline), true);
+  // No history yet: nothing to compare with.
+  assert.equal(scoreCollapsed(0.5, 0), false);
+});

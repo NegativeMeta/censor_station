@@ -42,7 +42,16 @@ const status = {
  * box and the mask feed each other: every frame the box grows a little and
  * segments a little more. A subject does not grow, so the box may not either.
  */
-export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.7, overlap: 0.25 };
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.55, overlap: 0.25, drop: 0.92, window: 8 };
+
+/**
+ * A fixed score floor is machine-dependent: the same clip scores 0.68 on CPU
+ * and 0.84 on this GPU. What does not change is that a healthy run holds its
+ * own level, so the check is a drop against the recent average instead.
+ */
+export function scoreCollapsed(score, baseline) {
+  return Boolean(baseline) && score < baseline * TRACK_LIMITS.drop;
+}
 
 /**
  * How much of the smaller mask is shared by both, 0..1.
@@ -507,12 +516,15 @@ async function propagate(body, shots) {
   // frame of the previous chunk: resetting here let a drift cross a boundary
   // unseen and the run carried on to the end of the clip.
   if (body.seedMask) {
-    guard = { mask: null, area: null, signature: null };
+    guard = { mask: null, area: null, signature: null, scores: [] };
     status.trace = [];
   }
   let previousArea = guard.area;
   let previousMask = guard.mask;
   let previousSignature = guard.signature;
+  // The score baseline has to cross chunk boundaries like the masks do: the
+  // frame where the run breaks is usually the second or third of its chunk.
+  const recentScores = guard.scores || [];
   status.stoppedAt = null;
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
@@ -537,10 +549,16 @@ async function propagate(body, shots) {
     // fired, without a debugger attached to the user's machine.
     status.trace.push({ frame: indices[index], score: Number(confidence.toFixed(3)), area, overlap: Number(overlap.toFixed(3)) });
     if (status.trace.length > 400) status.trace.shift();
-    if (index > 0 && confidence < TRACK_LIMITS.confidence) {
+    const baseline = recentScores.length
+      ? recentScores.reduce((sum, value) => sum + value, 0) / recentScores.length
+      : 0;
+    if (recentScores.length >= 4 && (scoreCollapsed(confidence, baseline) || confidence < TRACK_LIMITS.confidence)) {
       status.stoppedAt = { frame: indices[index], reason: "score" };
       break;
     }
+    recentScores.push(confidence);
+    if (recentScores.length > TRACK_LIMITS.window) recentScores.shift();
+    guard.scores = recentScores;
     // A jump this large is the mask leaving the subject, and dragging it on
     // would paint the whole body. Stop and say where.
     if (maskDrifted(area, previousArea)) {
@@ -564,7 +582,7 @@ async function propagate(body, shots) {
     }
     previousArea = area;
     previousMask = mask;
-    guard = { mask, area, signature };
+    guard = { mask, area, signature, scores: recentScores };
   }
   return {
     polygons,
@@ -574,7 +592,7 @@ async function propagate(body, shots) {
 }
 
 // Survives between chunks of the same run; see propagate().
-let guard = { mask: null, area: null, signature: null };
+let guard = { mask: null, area: null, signature: null, scores: [] };
 
 export function createSam2Web() {
   return {
