@@ -92,9 +92,18 @@ async function gpuFeatures() {
 }
 
 async function fetchBytes(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`No se pudo descargar ${url} (${response.status}).`);
-  return new Uint8Array(await response.arrayBuffer());
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`No se pudo descargar ${url} (${response.status}).`);
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+  throw new Error(`No se pudo descargar ${url}: ${lastError?.message || lastError}`);
 }
 
 async function createSession(ort, base, providers) {
