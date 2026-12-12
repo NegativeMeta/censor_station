@@ -11,7 +11,7 @@ const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta
 
 test("desktop gif worker auto-uses gifski for uniform delays, pillow otherwise", () => {
   assert.match(gifSource, /gifski_binary\(\) and delays_are_uniform\(delays\)/);
-  assert.match(gifSource, /except Exception:\s*\n\s+_assemble_with_pillow/);
+  assert.match(gifSource, /except Exception:\s*\n\s+encoder = "pillow"\s*\n\s+_assemble_with_pillow/);
   assert.match(gifSource, /disposal=1/);
   assert.match(gifSource, /MAX_GIF_FRAMES = 300/);
   assert.match(gifSource, /fps = max\(1, min\(100, round\(1000 \* len\(delays\) \/ sum\(delays\)\)\)\)/);
@@ -75,6 +75,12 @@ test("browser-decoded GIFs try the server encoder before gifenc", async () => {
   };
   const context = {
     state: { files: [] },
+    // assembleGif flushes pending settings and reads the target size first.
+    flushSettingsProcessing() {},
+    $: () => ({ value: "0" }),
+    isWebMode: () => false,
+    apiUrl: (path) => path,
+    requestAnimationFrame: (callback) => { callback(0); return 0; },
     async fetch(url) {
       requestedUrl = url;
       return {
@@ -86,7 +92,7 @@ test("browser-decoded GIFs try the server encoder before gifenc", async () => {
     async writeGifOutput(_record, _blob) {},
     async frameDataUrlToRgba() { return { rgba: new Uint8ClampedArray(4) }; },
     gifTools: () => ({ encodeGif() { browserEncoderUsed = true; return { type: "image/gif" }; } }),
-    console: { warn() {} },
+    console: { warn() {}, info() {}, log() {} },
   };
   vm.runInNewContext(appSource.slice(start, end), context);
   await context.assembleGif(record);

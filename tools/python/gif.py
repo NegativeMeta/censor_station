@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,9 @@ def _assemble_with_gifski(frame_files: list[Path], delays: list[int], loop: int,
         "--no-sort",
         *(str(path) for path in frame_files),
     ]
+    # Explicit dimensions prevent gifski's automatic downscaling.
+    with Image.open(frame_files[0]) as first:
+        command[1:1] = ["--width", str(first.width), "--height", str(first.height)]
     completed = subprocess.run(command, capture_output=True, text=True, timeout=GIFSKI_TIMEOUT_SECONDS)
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
@@ -130,16 +134,63 @@ def assemble(request: dict[str, Any]) -> dict[str, object]:
         raise RuntimeError(f"Faltan {len(missing)} frames para ensamblar el GIF.")
     delays = [_clamp_int(item.get("delay"), MIN_DELAY_MS, MAX_DELAY_MS, 100) for item in metas]
 
-    encoder = "pillow"
-    if gifski_binary() and delays_are_uniform(delays):
-        try:
-            _assemble_with_gifski(frame_files, delays, loop, quality, output_path)
-            encoder = "gifski"
-        except Exception:
-            _assemble_with_pillow(frame_files, delays, loop, output_path)
-    else:
-        _assemble_with_pillow(frame_files, delays, loop, output_path)
-    return {"encoder": encoder, "frames": len(frame_files), "loop": loop}
+    with Image.open(frame_files[0]) as first:
+        original_width, original_height = first.size
+    target = _clamp_int(request.get("targetBytes"), 0, 1024 * 1024 * 1024, 0)
+    encoder = "gifski" if gifski_binary() and delays_are_uniform(delays) else "pillow"
+    attempts = 0
+    best: tuple[int, int, int] | None = None
+    with tempfile.TemporaryDirectory(prefix="gif-size-", dir=output_path.parent) as temporary:
+        work = Path(temporary)
+        candidate = work / "candidate.gif"
+        saved = work / "best.gif"
+
+        def encode(width: int) -> int:
+            nonlocal attempts, encoder, best
+            height = max(1, round(original_height * width / original_width))
+            files = frame_files
+            if width != original_width:
+                files = []
+                for index, source_path in enumerate(frame_files):
+                    resized_path = work / f"frame-{index:04d}.png"
+                    with Image.open(source_path) as source:
+                        with source.convert("RGBA") as rgba:
+                            with rgba.resize((width, height), Image.Resampling.LANCZOS) as resized:
+                                resized.save(resized_path)
+                    files.append(resized_path)
+            if encoder == "gifski":
+                try:
+                    _assemble_with_gifski(files, delays, loop, quality, candidate)
+                except Exception:
+                    encoder = "pillow"
+                    _assemble_with_pillow(files, delays, loop, candidate)
+            else:
+                _assemble_with_pillow(files, delays, loop, candidate)
+            attempts += 1
+            size = candidate.stat().st_size
+            if (not target or size <= target) and (best is None or size > best[0]):
+                best = (size, width, height)
+                shutil.copyfile(candidate, saved)
+            return size
+
+        size = encode(original_width)
+        if target and size > target:
+            encode(1)
+            low, high = 2, original_width - 1
+            # Measured encodes, not estimated sizes. Keep the closest fitting
+            # result: GIF size is not perfectly monotonic across resolutions.
+            while low <= high and attempts < 12:
+                width = (low + high) // 2
+                size = encode(width)
+                if size <= target:
+                    low = width + 1
+                else:
+                    high = width - 1
+            if best is None:
+                raise RuntimeError("Even a 1-pixel-wide GIF exceeds the target size. Increase the limit.")
+        shutil.copyfile(saved, output_path)
+    return {"encoder": encoder, "frames": len(frame_files), "loop": loop,
+            "size": best[0], "width": best[1], "height": best[2], "attempts": attempts}
 
 
 def handle(request: dict[str, Any]) -> dict[str, object]:
