@@ -40,13 +40,14 @@ const status = { state: "idle", device: "", error: "", note: "", stoppedAt: null
  * box and the mask feed each other: every frame the box grows a little and
  * segments a little more. A subject does not grow, so the box may not either.
  */
-export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.55, overlap: 0.25 };
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.7, overlap: 0.25 };
 
 /**
  * How much of the smaller mask is shared by both, 0..1.
- * A mask that jumps to another part of the body keeps its area and its score
- * (measured: 0.88-0.94 through the whole clip) but stops overlapping the one
- * it came from, so overlap is the signal that actually catches the jump.
+ * Some drifts keep the area and even the score, and only lose the overlap;
+ * this catches those. Measured on the reference clip, the score drops from
+ * 0.98 to 0.68 on the frame the subject first breaks, so both checks earn
+ * their place: the score for a bad frame, the overlap for a quiet jump.
  */
 export function maskOverlap(previous, current) {
   if (!previous || !current || previous.length !== current.length) return 1;
