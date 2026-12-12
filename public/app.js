@@ -949,12 +949,41 @@ async function showFile(index) {
   scheduleLayerThumbnailWarmup(item);
 }
 
+// The first frame is fitted while the queue is still being rendered, so the
+// panel is a different size a moment later and that frame ends up larger than
+// the rest. Remember the box measured against, and refit when it changes.
+let lastFitBox = "";
+
 function fitCanvas(item) {
+  if (!item?.image?.naturalWidth) return;
   const area = $("canvas-wrap");
-  const ratio = Math.min((area.clientWidth - 24) / item.image.naturalWidth, (area.clientHeight - 24) / item.image.naturalHeight, 1);
-  canvas.width = Math.max(1, Math.round(item.image.naturalWidth * ratio));
-  canvas.height = Math.max(1, Math.round(item.image.naturalHeight * ratio));
-  canvas.dataset.scale = String(ratio);
+  const width = area.clientWidth;
+  const height = area.clientHeight;
+  lastFitBox = `${width}x${height}`;
+  const byWidth = (width - 24) / item.image.naturalWidth;
+  const byHeight = (height - 24) / item.image.naturalHeight;
+  // A container with no height yet (still laying out) gives a negative ratio;
+  // fit to the width in that case instead of jumping to the natural size.
+  const ratio = Math.min(byWidth > 0 ? byWidth : 1, byHeight > 0 ? byHeight : Infinity, 1);
+  const safe = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+  canvas.width = Math.max(1, Math.round(item.image.naturalWidth * safe));
+  canvas.height = Math.max(1, Math.round(item.image.naturalHeight * safe));
+  canvas.dataset.scale = String(safe);
+}
+
+// Window resizes and panel changes move the box under the canvas; refit so the
+// frame keeps filling it, and so the first frame matches the ones after it.
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(() => {
+    const area = $("canvas-wrap");
+    if (!area) return;
+    const box = `${area.clientWidth}x${area.clientHeight}`;
+    if (box === lastFitBox) return;
+    const item = currentFile();
+    if (!item?.image) return;
+    fitCanvas(item);
+    draw();
+  }).observe($("canvas-wrap"));
 }
 
 function ensureLayerList(item) {
