@@ -2210,6 +2210,19 @@ $("add-box").addEventListener("click", () => {
 $("play-preview").addEventListener("click", togglePlayback);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && state.playback.active) stopPlayback();
+  // Left/right step through the queue, one frame at a time.
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  // Sliders, selects and number fields use the arrow keys themselves.
+  const target = event.target;
+  const tag = target?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target?.isContentEditable) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (state.analysis.active || state.tracking.active || state.playback.active) return;
+  const next = state.current + (event.key === "ArrowRight" ? 1 : -1);
+  if (next < 0 || next >= state.files.length) return;
+  event.preventDefault();
+  selectQueueItem(next);
 });
 
 $("delete-box").addEventListener("click", () => {

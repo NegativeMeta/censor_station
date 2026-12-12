@@ -40,3 +40,10 @@ test("the controller is injected as an ES module", () => {
   assert.match(mainSource, /controller\.type = "module"/);
   assert.match(mainSource, /controller\.src = "\/app\.js"/);
 });
+
+test("the arrow keys step through the queue without stealing them from inputs", () => {
+  assert.match(appSource, /event\.key === "ArrowRight" \? 1 : -1/);
+  assert.match(appSource, /selectQueueItem\(next\)/);
+  // A focused slider or number field must keep its own arrow behaviour.
+  assert.match(appSource, /tag === "INPUT" \|\| tag === "SELECT"/);
+});
