@@ -2613,6 +2613,13 @@ if ($("unload-model")) {
     } catch (error) {
       console.warn("Could not unload the browser detector.", error);
     }
+    // SAM 2 is a second set of sessions in the same tab: release it too, or the
+    // button would free one model and leave the heavier one in memory.
+    try {
+      await window.__censorStationSam2?.unload?.();
+    } catch (error) {
+      console.warn("Could not unload SAM 2.", error);
+    }
     let serverOk = true;
     if (!isWebMode()) {
       try {

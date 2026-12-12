@@ -599,6 +599,19 @@ export function createSam2Web() {
     get available() { return true; },
     status: () => ({ ...status }),
     load,
+    /** Free the GPU/CPU sessions; the next load() rebuilds them. */
+    async unload() {
+      const active = runtime;
+      runtime = null;
+      try { await active?.encoder?.release?.(); } catch { /* already released */ }
+      try { await active?.decoder?.release?.(); } catch { /* already released */ }
+      status.state = "idle";
+      status.device = "";
+      status.error = "";
+      status.note = "";
+      status.lastFrame = null;
+      document.documentElement.dataset.sam2 = JSON.stringify({ available: false, device: "" });
+    },
     propagate,
     /** One frame, with the numbers that explain an empty mask. */
     async diagnose({ image, box, width = SIZE, height = SIZE, variant = "" }) {
