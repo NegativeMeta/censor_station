@@ -33,7 +33,9 @@ const STD = [0.229, 0.224, 0.225];
 
 let runtime = null;
 let loading = null;
-const status = { state: "idle", device: "", error: "", note: "", stoppedAt: null };
+const status = {
+  // Per-frame numbers of the last run; see propagate().
+  trace: [], state: "idle", device: "", error: "", note: "", stoppedAt: null };
 
 /**
  * The prompt for the next frame is the previous mask's box, which makes the
@@ -504,7 +506,10 @@ async function propagate(body, shots) {
   // The app sends the range in chunks, so the guards have to remember the last
   // frame of the previous chunk: resetting here let a drift cross a boundary
   // unseen and the run carried on to the end of the clip.
-  if (body.seedMask) guard = { mask: null, area: null, signature: null };
+  if (body.seedMask) {
+    guard = { mask: null, area: null, signature: null };
+    status.trace = [];
+  }
   let previousArea = guard.area;
   let previousMask = guard.mask;
   let previousSignature = guard.signature;
@@ -526,11 +531,16 @@ async function propagate(body, shots) {
       status.lastFrame = { scores, positives, points: polygon.length, size: [width, height], box };
     }
     const confidence = scores.reduce((best, value) => (value > best ? value : best), 0);
+    const area = maskArea(mask);
+    const overlap = maskOverlap(previousMask, mask);
+    // One line per frame: enough to tell afterwards which check should have
+    // fired, without a debugger attached to the user's machine.
+    status.trace.push({ frame: indices[index], score: Number(confidence.toFixed(3)), area, overlap: Number(overlap.toFixed(3)) });
+    if (status.trace.length > 400) status.trace.shift();
     if (index > 0 && confidence < TRACK_LIMITS.confidence) {
       status.stoppedAt = { frame: indices[index], reason: "score" };
       break;
     }
-    const area = maskArea(mask);
     // A jump this large is the mask leaving the subject, and dragging it on
     // would paint the whole body. Stop and say where.
     if (maskDrifted(area, previousArea)) {
@@ -539,7 +549,7 @@ async function propagate(body, shots) {
     }
     // Same area, same confidence, different place: the mask moved to another
     // part of the frame, which is the drift the other two checks miss.
-    if (maskOverlap(previousMask, mask) < TRACK_LIMITS.overlap) {
+    if (overlap < TRACK_LIMITS.overlap) {
       status.stoppedAt = { frame: indices[index], reason: "mask" };
       break;
     }
