@@ -20,7 +20,8 @@ test("the controller imports shared state and visual modules", () => {
   assert.match(appSource, /setUiSignal\("activeStyle"/);
   assert.match(appSource, /setUiSignal\("globalScopeText"/);
   assert.match(appSource, /setUiSignal\("paddingValue"/);
-  assert.match(appSource, /setUiSignal\("trackingSummary"/);
+  // The panel no longer keeps a running log: the dialog and the banner say it.
+  assert.doesNotMatch(appSource, /setUiSignal\("trackingSummary"/);
   assert.doesNotMatch(appSource, /\$\("tracking-summary"\)\.textContent/);
   assert.doesNotMatch(appSource, /classList\.toggle\("active", button\.dataset\.styleButton/);
   assert.match(mainSource, /window\.__censorStationSignals = uiSignals/);

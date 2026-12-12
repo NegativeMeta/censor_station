@@ -318,6 +318,19 @@ for (const [language, labels] of Object.entries(TRACKING_LOST_OVERLAY)) {
   TRANSLATIONS[language]["tracking.lostHint"] = labels.hint;
 }
 
+// Why the run stopped, as a short clause.
+const TRACKING_STOP_REASONS = {
+  en: { noMask: "no outline came back", scene: "the scene changed", weak: "the confidence dropped" },
+  es: { noMask: "no volvió ningún contorno", scene: "la escena cambió", weak: "la confianza bajó" },
+  ja: { noMask: "輪郭が返ってきませんでした", scene: "シーンが変わりました", weak: "信頼度が下がりました" },
+  zh: { noMask: "没有返回轮廓", scene: "场景发生了变化", weak: "置信度下降" },
+};
+for (const [language, labels] of Object.entries(TRACKING_STOP_REASONS)) {
+  TRANSLATIONS[language]["tracking.reasonNoMask"] = labels.noMask;
+  TRANSLATIONS[language]["tracking.reasonScene"] = labels.scene;
+  TRANSLATIONS[language]["tracking.reasonWeak"] = labels.weak;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

@@ -1551,7 +1551,6 @@ function syncTrackingControls() {
     state.tracking.gifId = item?.gifId;
     $("tracking-start").value = String((item?.frameIndex ?? frames[0]?.frameIndex ?? 0) + 1);
     $("tracking-end").value = String((frames.at(-1)?.frameIndex ?? 0) + 1);
-    setUiSignal("trackingSummary", "");
   }
   const frameKey = item?.kind === "gif-frame" ? `${item.gifId}:${item.frameIndex}` : "";
   if (state.tracking.frameKey !== frameKey) {
@@ -1961,7 +1960,6 @@ async function propagateSelectedLayer() {
       : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}`
         : batch.sam2Info ? ` ${batch.sam2Info}` : "";
     const message = failure || `${summary}${sam2Note}`;
-    setUiSignal("trackingSummary", message);
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
     // Keep the range anchored at the frame the user is editing. The next pass
@@ -1991,7 +1989,6 @@ function undoPropagation() {
     || batch.added.length || batch.stopped.length);
   const current = currentFile();
   state.selected = current?.detections.length ? Math.min(state.selected, current.detections.length - 1) : -1;
-  setUiSignal("trackingSummary", t("tracking.undone", { count: removed }));
   renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
 }
 

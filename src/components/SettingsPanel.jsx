@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { HelpTip } from "./HelpTip.jsx";
-import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue, trackingSummary } from "../signals.js";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue } from "../signals.js";
 
 // Preact rewrites a range input's value whenever the rendered value differs from
 // the DOM one, which snapped sliders back mid-drag. Binding each slider to the
@@ -120,7 +120,6 @@ export function SettingsPanel() {
         <div className="tracking-range"><label><span data-i18n="tracking.start">First frame</span><input id="tracking-start" type="number" min="1" defaultValue="1" /></label><label><span data-i18n="tracking.end">Last frame</span><input id="tracking-end" type="number" min="1" defaultValue="1" /></label></div>
         <button id="tracking-run" className="button secondary" disabled data-i18n="tracking.run">Propagate layer</button>
         <button id="tracking-undo" className="button ghost-danger" disabled data-i18n="tracking.undo">Undo propagation</button>
-        <p id="tracking-summary" className="help" aria-live="polite">{trackingSummary.value}</p>
       </Accordion>
 
       <dialog id="tracking-dialog" className="tracking-dialog" aria-labelledby="tracking-title">
