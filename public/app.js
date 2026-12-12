@@ -1930,6 +1930,12 @@ async function propagateSelectedLayer() {
     // frame that broke, it does not sweep to the end of the range.
     setTrackingProgress(done, total, batch.stopped.length || state.tracking.cancel ? "stopped" : "done");
     dialog.close();
+    // Land on the frame that broke: that is where the user has to paint, and
+    // the banner only shows on the frame it belongs to.
+    if (batch.stopped.length) {
+      const at = state.files.indexOf(batch.stopped[0]);
+      if (at >= 0 && at !== state.current) selectQueueItem(at);
+    }
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);
     const stoppedFrames = batch.stopped.map((frame) => frame.frameIndex + 1).join(", ");
