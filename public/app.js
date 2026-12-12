@@ -1933,8 +1933,16 @@ async function propagateSelectedLayer() {
     // Land on the frame that broke: that is where the user has to paint, and
     // the banner only shows on the frame it belongs to.
     if (batch.stopped.length) {
-      const at = state.files.indexOf(batch.stopped[0]);
+      const [first] = batch.stopped;
+      const at = state.files.indexOf(first);
       if (at >= 0 && at !== state.current) selectQueueItem(at);
+      // Continuing from here is a single click: the range now starts on the
+      // frame that broke and runs to the end of the clip.
+      const family = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === batch.gifId);
+      const last = family.length ? Math.max(...family.map((file) => file.frameIndex)) : first.frameIndex;
+      $("tracking-start").value = String(first.frameIndex + 1);
+      $("tracking-end").value = String(last + 1);
+      syncTrackingControls();
     }
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);
