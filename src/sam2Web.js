@@ -501,9 +501,13 @@ async function propagate(body, shots) {
   // The seed box is the only fixed reference: everything is measured against it.
   const seedWidth = ((box[2] - box[0]) * MASK_SIZE) / SIZE;
   const seedHeight = ((box[3] - box[1]) * MASK_SIZE) / SIZE;
-  let previousArea = null;
-  let previousMask = null;
-  let previousSignature = null;
+  // The app sends the range in chunks, so the guards have to remember the last
+  // frame of the previous chunk: resetting here let a drift cross a boundary
+  // unseen and the run carried on to the end of the clip.
+  if (body.seedMask) guard = { mask: null, area: null, signature: null };
+  let previousArea = guard.area;
+  let previousMask = guard.mask;
+  let previousSignature = guard.signature;
   status.stoppedAt = null;
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
@@ -550,6 +554,7 @@ async function propagate(body, shots) {
     }
     previousArea = area;
     previousMask = mask;
+    guard = { mask, area, signature };
   }
   return {
     polygons,
@@ -557,6 +562,9 @@ async function propagate(body, shots) {
     stoppedAt: status.stoppedAt ? status.stoppedAt.frame : null,
   };
 }
+
+// Survives between chunks of the same run; see propagate().
+let guard = { mask: null, area: null, signature: null };
 
 export function createSam2Web() {
   return {
