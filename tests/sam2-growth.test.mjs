@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob, frameSignature, signatureGap, sceneChanged } from "../src/sam2Web.js";
+import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob, maskOverlap, frameSignature, signatureGap, sceneChanged } from "../src/sam2Web.js";
 
 test("the prompt box never grows past the seed", () => {
   // A mask that swallowed the whole frame must not ask for a bigger subject.
@@ -64,4 +64,23 @@ test("slow motion does not look like a flash", () => {
 
 test("the first frame has nothing to compare with", () => {
   assert.equal(signatureGap(null, frameSignature(new Uint8ClampedArray(4))), 0);
+});
+
+test("a mask that moves to another part of the frame is caught by its overlap", () => {
+  const left = new Uint8Array(100).fill(0);
+  const right = new Uint8Array(100).fill(0);
+  for (let index = 0; index < 40; index += 1) left[index] = 1;
+  for (let index = 60; index < 100; index += 1) right[index] = 1;
+  // Same area, no shared pixels: the area check and the score both stay quiet.
+  assert.equal(maskOverlap(left, right), 0);
+  assert.ok(maskOverlap(left, left) === 1);
+});
+
+test("slow drift keeps most of the mask", () => {
+  const before = new Uint8Array(100).fill(0);
+  const after = new Uint8Array(100).fill(0);
+  for (let index = 0; index < 40; index += 1) before[index] = 1;
+  for (let index = 5; index < 45; index += 1) after[index] = 1;
+  const shared = maskOverlap(before, after);
+  assert.ok(shared > 0.85, `overlap ${shared}`);
 });

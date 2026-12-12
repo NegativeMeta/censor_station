@@ -271,6 +271,17 @@ for (const [language, label] of Object.entries(TRACKING_SAM2_SCENE)) {
   TRANSLATIONS[language]["tracking.sam2Scene"] = label;
 }
 
+// SAM 2 is no longer sure the box still holds the subject.
+const TRACKING_SAM2_UNSURE = {
+  en: "Tracking stopped at frame {frame}: SAM 2 was no longer sure that was the subject. Paint the area again on that frame and continue.",
+  es: "El seguimiento se detuvo en el frame {frame}: SAM 2 ya no estaba seguro de que eso fuera el objeto. Repinta la zona en ese frame y continúa.",
+  ja: "フレーム {frame} で追跡を停止しました: SAM 2 が対象だと確信できなくなりました。そのフレームで範囲を描き直してから続けてください。",
+  zh: "在第 {frame} 帧停止跟踪：SAM 2 不再确定那是目标。请在该帧重新绘制区域后继续。",
+};
+for (const [language, label] of Object.entries(TRACKING_SAM2_UNSURE)) {
+  TRANSLATIONS[language]["tracking.sam2Unsure"] = label;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

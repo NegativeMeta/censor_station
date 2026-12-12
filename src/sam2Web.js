@@ -40,7 +40,29 @@ const status = { state: "idle", device: "", error: "", note: "", stoppedAt: null
  * box and the mask feed each other: every frame the box grows a little and
  * segments a little more. A subject does not grow, so the box may not either.
  */
-export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34 };
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.55, overlap: 0.25 };
+
+/**
+ * How much of the smaller mask is shared by both, 0..1.
+ * A mask that jumps to another part of the body keeps its area and its score
+ * (measured: 0.88-0.94 through the whole clip) but stops overlapping the one
+ * it came from, so overlap is the signal that actually catches the jump.
+ */
+export function maskOverlap(previous, current) {
+  if (!previous || !current || previous.length !== current.length) return 1;
+  let shared = 0;
+  let before = 0;
+  let after = 0;
+  for (let index = 0; index < current.length; index += 1) {
+    const a = previous[index];
+    const b = current[index];
+    if (a) before += 1;
+    if (b) after += 1;
+    if (a && b) shared += 1;
+  }
+  const smaller = Math.min(before, after);
+  return smaller ? shared / smaller : 1;
+}
 
 /**
  * Coarse fingerprint of a frame: a 32x32 grey copy. Two frames of the same
@@ -479,6 +501,7 @@ async function propagate(body, shots) {
   const seedWidth = ((box[2] - box[0]) * MASK_SIZE) / SIZE;
   const seedHeight = ((box[3] - box[1]) * MASK_SIZE) / SIZE;
   let previousArea = null;
+  let previousMask = null;
   let previousSignature = null;
   status.stoppedAt = null;
   for (let index = 0; index < frames.length; index += 1) {
@@ -497,10 +520,21 @@ async function propagate(body, shots) {
       for (const value of mask) if (value) positives += 1;
       status.lastFrame = { scores, positives, points: polygon.length, size: [width, height], box };
     }
+    const confidence = scores.reduce((best, value) => (value > best ? value : best), 0);
+    if (index > 0 && confidence < TRACK_LIMITS.confidence) {
+      status.stoppedAt = { frame: indices[index], reason: "score" };
+      break;
+    }
     const area = maskArea(mask);
     // A jump this large is the mask leaving the subject, and dragging it on
     // would paint the whole body. Stop and say where.
     if (maskDrifted(area, previousArea)) {
+      status.stoppedAt = { frame: indices[index], reason: "mask" };
+      break;
+    }
+    // Same area, same confidence, different place: the mask moved to another
+    // part of the frame, which is the drift the other two checks miss.
+    if (maskOverlap(previousMask, mask) < TRACK_LIMITS.overlap) {
       status.stoppedAt = { frame: indices[index], reason: "mask" };
       break;
     }
@@ -514,6 +548,7 @@ async function propagate(body, shots) {
       box = [next.minX * step, next.minY * step, next.maxX * step, next.maxY * step];
     }
     previousArea = area;
+    previousMask = mask;
   }
   return {
     polygons,

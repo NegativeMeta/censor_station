@@ -1702,7 +1702,9 @@ async function postSam2(body, shots) {
     // says which of the two reasons fired: the scene changed, or the mask moved.
     const stop = sam2State.stoppedAt;
     if (stop) {
-      const key = stop.reason === "scene" ? "tracking.sam2Scene" : "tracking.sam2Stopped";
+      const key = stop.reason === "scene" ? "tracking.sam2Scene"
+        : stop.reason === "score" ? "tracking.sam2Unsure"
+          : "tracking.sam2Stopped";
       setNotice(t(key, { frame: stop.frame + 1 }), "warn");
     }
     return result;
