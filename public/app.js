@@ -965,8 +965,19 @@ function ensureLayerList(item) {
   if (list.classList.contains("empty-state") || actual !== expected) renderLayers();
 }
 
+/**
+ * The canvas says "tracking lost" on the frame the run gave up, so the user
+ * knows what to repaint instead of hunting it in the queue.
+ */
+function syncTrackingLostOverlay(item) {
+  const overlay = $("tracking-lost");
+  if (!overlay) return;
+  overlay.hidden = !item?.trackingLost;
+}
+
 function draw() {
   const item = currentFile();
+  syncTrackingLostOverlay(item);
   if (!item?.image) return;
   paintFrame(item);
   // Keep the layer stack recoverable if the component shell re-renders it.
@@ -1011,6 +1022,9 @@ function flushRender() {
 }
 
 function paintFrame(item) {
+  // Painting clears trackingLost, so the banner has to follow every repaint,
+  // not only the full draw() path.
+  syncTrackingLostOverlay(item);
   if (!item?.image) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(item.image, 0, 0, canvas.width, canvas.height);

@@ -306,6 +306,18 @@ for (const [language, label] of Object.entries(TRACKING_REASON_ELSEWHERE)) {
   TRANSLATIONS[language]["tracking.reasonElsewhere"] = label;
 }
 
+// Overlay on the frame where the run lost the subject.
+const TRACKING_LOST_OVERLAY = {
+  en: { title: "TRACKING LOST", hint: "Paint the area again on this frame, then propagate from here." },
+  es: { title: "SEGUIMIENTO PERDIDO", hint: "Repinta la zona en este frame y vuelve a propagar desde aquí." },
+  ja: { title: "追跡失敗", hint: "このフレームで範囲を描き直し、ここから追跡をやり直してください。" },
+  zh: { title: "跟踪丢失", hint: "请在该帧重新绘制区域，然后从这里继续跟踪。" },
+};
+for (const [language, labels] of Object.entries(TRACKING_LOST_OVERLAY)) {
+  TRANSLATIONS[language]["tracking.lostTitle"] = labels.title;
+  TRANSLATIONS[language]["tracking.lostHint"] = labels.hint;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

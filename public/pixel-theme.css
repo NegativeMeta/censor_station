@@ -306,3 +306,44 @@ input[type='range'] { filter: none; accent-color: #df73bc; }
 @media (prefers-reduced-motion: reduce) {
   .tracking-meter[data-state="running"] .tracking-meter-track > i { animation: none; }
 }
+
+/* The frame where tracking gave up says so on the canvas itself. */
+.canvas-wrap { position: relative; }
+.tracking-lost {
+  position: absolute;
+  inset: 0;
+  /* Above the canvas (z-index 1) and above the frame decoration. */
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background:
+    repeating-linear-gradient(0deg, #0c0715d0 0 3px, #0c071540 3px 4px),
+    radial-gradient(circle at 50% 50%, #2a0f2e66, #0c0715b8);
+  animation: tracking-lost-in .18s steps(2, end);
+}
+.tracking-lost[hidden] { display: none; }
+.tracking-lost-card {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 14px 20px;
+  background: #150a22f2;
+  border: 3px solid var(--neon-pink);
+  box-shadow: 4px 4px 0 #000000aa, 0 0 18px #fb7cda55;
+}
+.tracking-lost-title {
+  font-family: var(--pixel-font, "Courier New", monospace);
+  font-size: 15px;
+  letter-spacing: 3px;
+  color: var(--neon-pink);
+  text-shadow: 2px 2px 0 #00000099;
+  animation: tracking-lost-blink 1.1s steps(2, end) infinite;
+}
+.tracking-lost-hint { max-width: 30ch; color: #e9d8ff; font-size: 11px; line-height: 1.5; text-align: center; }
+@keyframes tracking-lost-blink { 50% { opacity: .35; } }
+@keyframes tracking-lost-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .tracking-lost-title { animation: none; }
+}
