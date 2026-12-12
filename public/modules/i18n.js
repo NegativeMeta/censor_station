@@ -260,6 +260,17 @@ for (const [language, label] of Object.entries(TRACKING_SAM2_STOPPED)) {
   TRANSLATIONS[language]["tracking.sam2Stopped"] = label;
 }
 
+// A flash or a cut: the frames themselves no longer show the same scene.
+const TRACKING_SAM2_SCENE = {
+  en: "Tracking stopped at frame {frame}: the scene changed (a flash or a cut). Paint the area again after it and continue from there.",
+  es: "El seguimiento se detuvo en el frame {frame}: la escena cambió (un flash o un corte). Repinta la zona después de ese cambio y sigue desde ahí.",
+  ja: "フレーム {frame} で追跡を停止しました: シーンが切り替わりました（フラッシュやカット）。その後のフレームで範囲を描き直してから続けてください。",
+  zh: "在第 {frame} 帧停止跟踪：场景发生了变化（闪光或剪辑）。请在其后重新绘制区域再继续。",
+};
+for (const [language, label] of Object.entries(TRACKING_SAM2_SCENE)) {
+  TRANSLATIONS[language]["tracking.sam2Scene"] = label;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

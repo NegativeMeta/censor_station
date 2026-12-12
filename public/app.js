@@ -1697,9 +1697,12 @@ async function postSam2(body, shots) {
     const sam2State = browser.status?.() || {};
     if (sam2State.device) state.sam2 = { ...state.sam2, device: sam2State.device };
     if (sam2State.note) setNotice(t("tracking.sam2Wasm"), "warn");
-    // The tracker stops instead of dragging a mask that left the subject.
-    if (sam2State.stoppedAt !== null && sam2State.stoppedAt !== undefined) {
-      setNotice(t("tracking.sam2Stopped", { frame: sam2State.stoppedAt + 1 }), "warn");
+    // The tracker stops instead of dragging a mask that left the subject, and
+    // says which of the two reasons fired: the scene changed, or the mask moved.
+    const stop = sam2State.stoppedAt;
+    if (stop) {
+      const key = stop.reason === "scene" ? "tracking.sam2Scene" : "tracking.sam2Stopped";
+      setNotice(t(key, { frame: stop.frame + 1 }), "warn");
     }
     return result;
   }

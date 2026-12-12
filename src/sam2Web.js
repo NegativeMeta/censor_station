@@ -40,7 +40,34 @@ const status = { state: "idle", device: "", error: "", note: "", stoppedAt: null
  * box and the mask feed each other: every frame the box grows a little and
  * segments a little more. A subject does not grow, so the box may not either.
  */
-export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25 };
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34 };
+
+/**
+ * Coarse fingerprint of a frame: a 32x32 grey copy. Two frames of the same
+ * scene differ by a few units; a flash or a cut changes almost every cell.
+ */
+export function frameSignature(pixels) {
+  const cells = pixels.length / 4;
+  const out = new Float32Array(cells);
+  for (let index = 0; index < cells; index += 1) {
+    const at = index * 4;
+    out[index] = (pixels[at] * 0.299 + pixels[at + 1] * 0.587 + pixels[at + 2] * 0.114) / 255;
+  }
+  return out;
+}
+
+/** Mean absolute difference between two signatures, 0..1. */
+export function signatureGap(a, b) {
+  if (!a || !b || a.length !== b.length) return 0;
+  let sum = 0;
+  for (let index = 0; index < a.length; index += 1) sum += Math.abs(a[index] - b[index]);
+  return sum / a.length;
+}
+
+/** True when the frame itself changed, before any mask is even attempted. */
+export function sceneChanged(gap) {
+  return gap * 255 > TRACK_LIMITS.scene;
+}
 
 /** Box for the next frame, in mask pixels, never past the seed's size. */
 export function promptBox(bounds, seedWidth, seedHeight) {
@@ -154,6 +181,12 @@ async function load(force = "") {
     throw lastError;
   })().finally(() => { loading = null; });
   return loading;
+}
+
+/** Raw RGBA of a tiny copy, cheap enough to do on every frame. */
+function framePixels(image, width, height) {
+  const small = imageCanvas(image, 32, 32);
+  return small.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 32, 32).data;
 }
 
 function imageCanvas(image, width, height) {
@@ -446,9 +479,18 @@ async function propagate(body, shots) {
   const seedWidth = ((box[2] - box[0]) * MASK_SIZE) / SIZE;
   const seedHeight = ((box[3] - box[1]) * MASK_SIZE) / SIZE;
   let previousArea = null;
+  let previousSignature = null;
   status.stoppedAt = null;
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
+    // A flash or a cut changes the pixels themselves: noticing that first
+    // means SAM is never asked to segment a scene it cannot know.
+    const signature = frameSignature(framePixels(image, width, height));
+    if (sceneChanged(signatureGap(previousSignature, signature))) {
+      status.stoppedAt = { frame: indices[index], reason: "scene" };
+      break;
+    }
+    previousSignature = signature;
     const { mask, scores, polygon } = await runOne(image, box, width, height);
     if (index === 0) {
       let positives = 0;
@@ -459,7 +501,7 @@ async function propagate(body, shots) {
     // A jump this large is the mask leaving the subject, and dragging it on
     // would paint the whole body. Stop and say where.
     if (maskDrifted(area, previousArea)) {
-      status.stoppedAt = { frame: indices[index], previous: previousArea, area };
+      status.stoppedAt = { frame: indices[index], reason: "mask" };
       break;
     }
     if (polygon.length >= 3) polygons[String(indices[index])] = polygon;

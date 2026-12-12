@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob } from "../src/sam2Web.js";
+import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob, frameSignature, signatureGap, sceneChanged } from "../src/sam2Web.js";
 
 test("the prompt box never grows past the seed", () => {
   // A mask that swallowed the whole frame must not ask for a bigger subject.
@@ -47,4 +47,21 @@ test("a speck beside the subject is dropped", () => {
 
 test("an empty mask stays empty", () => {
   assert.equal(largestBlob(new Uint8Array(100), 10, 10).reduce((sum, value) => sum + value, 0), 0);
+});
+
+test("a flash is spotted before the mask is even computed", () => {
+  const dark = frameSignature(new Uint8ClampedArray(8 * 8 * 4).fill(20));
+  const bright = frameSignature(new Uint8ClampedArray(8 * 8 * 4).fill(210));
+  assert.equal(sceneChanged(signatureGap(dark, dark)), false);
+  assert.equal(sceneChanged(signatureGap(dark, bright)), true);
+});
+
+test("slow motion does not look like a flash", () => {
+  const before = frameSignature(new Uint8ClampedArray(8 * 8 * 4).fill(120));
+  const after = frameSignature(new Uint8ClampedArray(8 * 8 * 4).fill(138));
+  assert.equal(sceneChanged(signatureGap(before, after)), false);
+});
+
+test("the first frame has nothing to compare with", () => {
+  assert.equal(signatureGap(null, frameSignature(new Uint8ClampedArray(4))), 0);
 });
