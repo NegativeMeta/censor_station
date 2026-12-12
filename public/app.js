@@ -1774,10 +1774,12 @@ async function propagateSelectedLayer() {
           post: postSam2,
           isCancelled: () => state.tracking.cancel,
           onPrepare: (done, totalFrames) => {
-            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: done, total: totalFrames });
+            // prepared counts the carry frame of every chunk, so it can pass the
+            // total; clamp it so the counter never reads past the last frame.
+            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: Math.min(done, totalFrames), total: totalFrames });
           },
           onProgress: (count) => {
-            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: count, total });
+            $("tracking-progress-text").textContent = t("tracking.sam2", { frame: Math.min(count, total), total });
           },
         });
       } catch (error) {
