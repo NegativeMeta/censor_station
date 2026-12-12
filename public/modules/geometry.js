@@ -40,6 +40,14 @@ export function distanceToPolygon(polygon, x, y) {
   return shortest;
 }
 
+/** Mean of the vertices: good enough to ask "where is this shape?" */
+export function polygonCenter(polygon) {
+  if (!polygon?.length) return null;
+  let x = 0, y = 0;
+  for (const [px, py] of polygon) { x += px; y += py; }
+  return { x: x / polygon.length, y: y / polygon.length };
+}
+
 export function polygonBounds(polygon) {
   if (!polygon?.length) return null;
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -60,4 +68,28 @@ export function polygonArea(polygon) {
     total += polygon[previous][0] * polygon[index][1] - polygon[index][0] * polygon[previous][1];
   }
   return Math.abs(total) / 2;
+}
+
+/**
+ * True when the shape sits where an analyzed detection of its class says the
+ * object is. Nothing to compare against means "cannot tell", so it stays true:
+ * the checks based on the mask itself already ran.
+ */
+export function centerWithinDetections(polygon, detections, className = "") {
+  const raw = String(className || "").toUpperCase();
+  // A painted seed has no class of its own: any detection is a fair reference.
+  const name = raw === "MANUAL" ? "" : raw;
+  const same = (detections || []).filter((box) => box?.polygon?.length >= 3 && box.visible !== false && box.source !== "manual"
+    && (!name || String(box.class || "").toUpperCase() === name));
+  if (!same.length) return true;
+  const center = polygonCenter(polygon);
+  if (!center) return true;
+  return same.some((box) => {
+    const bounds = polygonBounds(box.polygon);
+    if (!bounds) return false;
+    const padX = bounds.w * 0.2;
+    const padY = bounds.h * 0.2;
+    return center.x >= bounds.x - padX && center.x <= bounds.x + bounds.w + padX
+      && center.y >= bounds.y - padY && center.y <= bounds.y + bounds.h + padY;
+  });
 }

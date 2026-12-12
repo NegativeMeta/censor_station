@@ -295,6 +295,17 @@ for (const [language, labels] of Object.entries(TRACKING_METER)) {
   TRANSLATIONS[language]["tracking.meterDone"] = labels.done;
 }
 
+// The mask ended up somewhere the detector does not see this object.
+const TRACKING_REASON_ELSEWHERE = {
+  en: "it landed outside the detected object",
+  es: "se fue a otra zona del frame",
+  ja: "検出された対象の外に移動しました",
+  zh: "它移到了检测到的目标之外",
+};
+for (const [language, label] of Object.entries(TRACKING_REASON_ELSEWHERE)) {
+  TRANSLATIONS[language]["tracking.reasonElsewhere"] = label;
+}
+
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {

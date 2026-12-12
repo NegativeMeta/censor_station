@@ -1,5 +1,5 @@
 import { state } from "./modules/store.js";
-import { clamp, distanceToPolygon, pointInPolygon, polygonArea, polygonBounds, renderPolygon, tracePolygon } from "./modules/geometry.js";
+import { clamp, distanceToPolygon, pointInPolygon, polygonArea, polygonBounds, centerWithinDetections, renderPolygon, tracePolygon } from "./modules/geometry.js";
 import { advancedValue, drawAdvancedPixelate, drawSquareBar, pixelBlockSize } from "./modules/effects.js";
 import { currentLanguage, setLanguage, t } from "./modules/i18n.js";
 import { loadSettings, saveSettings, DEFAULT_STYLE_SETTINGS } from "./modules/settings.js";
@@ -1141,6 +1141,15 @@ function snapLayerToDetections(layer, target, threshold) {
   return window.__censorStationTracking?.snapLayerToDetections?.(layer, target, threshold) || null;
 }
 
+/**
+ * The analyzed frame already says where this class of object is. A mask that
+ * drifted elsewhere (a leg next to it, say) has its centre outside every
+ * detection of that class, which no area or overlap check can tell.
+ */
+function maskAgreesWithDetections(polygon, target, className) {
+  return centerWithinDetections(polygon, target?.detections, className);
+}
+
 function paintBounds(box) {
   const base = polygonBounds(box.polygon);
   let x1 = base ? base.x : Infinity, y1 = base ? base.y : Infinity;
@@ -1572,6 +1581,7 @@ function stopReasonText(reason) {
   if (reason === "scene-change") return t("tracking.reasonScene");
   if (reason === "low-confidence") return t("tracking.reasonWeak");
   if (reason === "no-mask") return t("tracking.reasonNoMask");
+  if (reason === "elsewhere") return t("tracking.reasonElsewhere");
   return "";
 }
 
@@ -1828,6 +1838,16 @@ async function propagateSelectedLayer() {
         currentTarget = target;
         const sam2Polygon = sam2Layers?.get(target.frameIndex);
         let result = null;
+        if (sam2Polygon?.length && !maskAgreesWithDetections(sam2Polygon, target, seed.class)) {
+          // The mask reached a frame but landed somewhere the detector does not
+          // see this object: that frame is not worth painting.
+          markTrackingFailed(target, batch.id);
+          batch.stopped.push(target);
+          failedFrame = target.frameIndex;
+          stopReason = "elsewhere";
+          stopped = true;
+          break;
+        }
         if (sam2Polygon?.length) {
           // The range was already propagated; this frame only becomes a layer.
           result = {

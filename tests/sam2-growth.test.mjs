@@ -84,3 +84,20 @@ test("slow drift keeps most of the mask", () => {
   const shared = maskOverlap(before, after);
   assert.ok(shared > 0.85, `overlap ${shared}`);
 });
+
+import { centerWithinDetections } from "../public/modules/geometry.js";
+
+const square = (x, y, size) => [[x, y], [x + size, y], [x + size, y + size], [x, y + size]];
+
+test("a mask that drifted off the detected object is rejected", () => {
+  const detections = [{ class: "penis", polygon: square(100, 100, 40), visible: true }];
+  // Same frame, mask now sitting on the leg.
+  assert.equal(centerWithinDetections(square(300, 320, 40), detections, "penis"), false);
+  // Still where the detector saw it.
+  assert.equal(centerWithinDetections(square(105, 106, 38), detections, "penis"), true);
+});
+
+test("a frame with nothing analysed cannot judge the mask", () => {
+  assert.equal(centerWithinDetections(square(0, 0, 10), [], "penis"), true);
+  assert.equal(centerWithinDetections(square(0, 0, 10), [{ class: "nipple", polygon: square(500, 500, 20) }], "penis"), true);
+});
