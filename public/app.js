@@ -7,6 +7,7 @@ import { createQueueView } from "./modules/queue.js";
 import { createLayerView } from "./modules/layers.js";
 import { apiUrl, isWebMode } from "./modules/runtime.js";
 import { propagateWithSam2 } from "./modules/sam2.js";
+import { pickResumeFrame } from "./modules/resume.js";
 
 const uiSignals = window.__censorStationSignals || null;
 function setUiSignal(name, value) {
@@ -964,7 +965,10 @@ function fitCanvas(item) {
   const byHeight = (height - 24) / item.image.naturalHeight;
   // A container with no height yet (still laying out) gives a negative ratio;
   // fit to the width in that case instead of jumping to the natural size.
-  const ratio = Math.min(byWidth > 0 ? byWidth : 1, byHeight > 0 ? byHeight : Infinity, 1);
+  // Frames from GIF/MP4 sources are small (often 320-400px), so let them scale
+  // UP to fill the box instead of capping at 1x and leaving dead space around.
+  const upscaleCap = item.kind === "gif-frame" || item.kind === "video-frame" ? 4 : 1;
+  const ratio = Math.min(byWidth > 0 ? byWidth : 1, byHeight > 0 ? byHeight : Infinity, upscaleCap);
   const safe = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
   canvas.width = Math.max(1, Math.round(item.image.naturalWidth * safe));
   canvas.height = Math.max(1, Math.round(item.image.naturalHeight * safe));
@@ -1159,7 +1163,6 @@ async function togglePlayback() {
   $("canvas-wrap").classList.add("playing");
   $("add-box").disabled = true;
   $("delete-box").disabled = true;
-  $("tracking-run").disabled = true;
   updatePlayButton();
   refreshPlayAvailability();
 
@@ -1360,6 +1363,7 @@ canvas.addEventListener("pointerdown", (event) => {
   }
   if (state.selected < 0 || !item.detections[state.selected]) state.selected = item.detections.length - 1;
   state.brush = { mode: event.button === 2 ? "erase" : "add", boxIndex: state.selected, last: null, pointerId: event.pointerId };
+  state.interactiveTracking.paintedThisGesture = false;
   canvas.setPointerCapture(event.pointerId);
   event.preventDefault();
   brushAt(pointX, pointY);
@@ -1385,6 +1389,9 @@ canvas.addEventListener("pointerup", () => {
   if (!item?.image) return;
   ensureLayerList(item);
   renderLayerThumbnails(item);
+  if (state.interactiveTracking.active && state.interactiveTracking.paintedThisGesture) {
+    advanceInteractiveTracking();
+  }
 });
 canvas.addEventListener("pointercancel", () => {
   state.brush = null;
@@ -1412,6 +1419,7 @@ function brushLine(x, y, first = false) {
   for (let index = 1; index <= steps; index++) {
     const amount = previous && !first ? index / steps : 1;
     box.brushEdits.push({ mode: state.brush.mode, x: previous && !first ? previous.x + (point.x - previous.x) * amount : point.x, y: previous && !first ? previous.y + (point.y - previous.y) * amount : point.y, radius });
+    if (state.interactiveTracking.active && state.brush.mode === "add") state.interactiveTracking.paintedThisGesture = true;
   }
   state.brush.last = point;
   requestRender({ canvas: true });
@@ -1591,8 +1599,19 @@ function syncTrackingControls() {
   const range = readTrackingRange(frames);
   const hasRangeLayers = Boolean(range && frames.some((frame) => frame.frameIndex >= range.start
     && frame.frameIndex <= range.end && (frame.detections || []).some((layer) => layer.trackingId)));
-  $("tracking-run").disabled = !item?.detections[state.selected] || state.tracking.active || state.analysis.active;
-  $("tracking-undo").disabled = state.tracking.active || !hasRangeLayers;
+  const hasSelectedLayer = Boolean(item?.detections[state.selected]);
+  const mode = $("tracking-mode")?.value === "interactive" ? "interactive" : "auto";
+  const modeLocked = state.tracking.active || state.analysis.active || state.interactiveTracking.active;
+  if ($("tracking-mode")) $("tracking-mode").disabled = modeLocked;
+  $("tracking-undo").disabled = state.tracking.active || !hasRangeLayers || state.interactiveTracking.active;
+  const interactiveAvailable = Boolean(item?.image) && !state.tracking.active && !state.analysis.active;
+  if ($("tracking-interactive-start")) {
+    $("tracking-interactive-start").disabled = mode === "auto"
+      ? !hasSelectedLayer || state.tracking.active || state.analysis.active || state.interactiveTracking.active
+      : !interactiveAvailable || state.interactiveTracking.active;
+  }
+  if ($("tracking-interactive-stop")) $("tracking-interactive-stop").disabled = !state.interactiveTracking.active;
+  if ($("tracking-skip")) $("tracking-skip").disabled = !state.interactiveTracking.active;
 }
 
 /**
@@ -1620,11 +1639,50 @@ function markTrackingFailed(target, batchId) {
 }
 
 function stopReasonText(reason) {
-  if (reason === "scene-change") return t("tracking.reasonScene");
-  if (reason === "low-confidence") return t("tracking.reasonWeak");
-  if (reason === "no-mask") return t("tracking.reasonNoMask");
+  // SAM 2 names its stops "scene"/"score"/"mask"; the flow tracker spells them
+  // out. One summary vocabulary for both.
+  if (reason === "scene-change" || reason === "scene") return t("tracking.reasonScene");
+  if (reason === "low-confidence" || reason === "score") return t("tracking.reasonWeak");
+  if (reason === "no-mask" || reason === "mask") return t("tracking.reasonNoMask");
   if (reason === "elsewhere") return t("tracking.reasonElsewhere");
   return "";
+}
+
+/**
+ * The sentence that explains a SAM 2 stop, in the frame numbering the UI uses.
+ * One function for the live notice and for the summary: the reason used to be
+ * shown in a notice that the summary overwrote a line later, so a run that
+ * produced nothing only said "SAM 2 returned no layers".
+ */
+function sam2StopText(stop) {
+  const key = stop.reason === "scene" ? "tracking.sam2Scene"
+    : stop.reason === "score" ? "tracking.sam2Unsure"
+      : "tracking.sam2Stopped";
+  return t(key, { frame: stop.frame + 1 });
+}
+
+/**
+ * A run that stopped on a one-frame flash has to restart on the clean frame
+ * after it: seeding on the flash makes the next frame look like a cut, so the
+ * repaint could never propagate. Signatures come from the SAM 2 engine, which
+ * already owns the frame sampler and the scene threshold.
+ */
+async function trackingResumeFrame(family, broken) {
+  const sam2 = window.__censorStationSam2;
+  if (!sam2?.signature || !sam2?.sameScene) return broken;
+  const index = family.indexOf(broken);
+  if (index <= 0 || index >= family.length - 1) return broken;
+  try {
+    const [before, here, after] = await Promise.all(
+      [family[index - 1], broken, family[index + 1]]
+        .map(async (frame) => sam2.signature(await loadTrackingImage(frame))),
+    );
+    const pick = pickResumeFrame({ index, length: family.length, before, here, after, sameScene: sam2.sameScene });
+    return family[pick] || broken;
+  } catch {
+    // An unreadable neighbour is no reason to send the user to another frame.
+    return broken;
+  }
 }
 
 function yieldTrackingStep() {
@@ -1752,9 +1810,10 @@ function layerHasArea(layer) {
 }
 
 function sam2EncodeMask(layer, meta) {
-  // createMaskCanvas renders the polygon plus the brush strokes, so a painted
-  // layer seeds the predictor exactly as the user sees it.
-  return createMaskCanvas(layer, meta.width, meta.height, meta.scale).toDataURL("image/png");
+  // Seed SAM 2 from the traced geometry, not the censor margin: painting the
+  // layer's padding into the seed starts the tracker already inflated.
+  const seedLayer = { ...layer, padding: 0 };
+  return createMaskCanvas(seedLayer, meta.width, meta.height, meta.scale).toDataURL("image/png");
 }
 
 async function postSam2(body, shots) {
@@ -1772,13 +1831,9 @@ async function postSam2(body, shots) {
     // The tracker stops instead of dragging a mask that left the subject, and
     // says which of the two reasons fired: the scene changed, or the mask moved.
     const stop = sam2State.stoppedAt;
-    if (stop) {
-      const key = stop.reason === "scene" ? "tracking.sam2Scene"
-        : stop.reason === "score" ? "tracking.sam2Unsure"
-          : "tracking.sam2Stopped";
-      setNotice(t(key, { frame: stop.frame + 1 }), "warn");
-    }
-    return result;
+    if (stop) setNotice(sam2StopText(stop), "warn");
+    // The caller needs the reason even when the chunk produced nothing usable.
+    return stop ? { ...result, stop } : result;
   }
   throw new Error("SAM 2 no está disponible en este navegador.");
 }
@@ -1828,6 +1883,8 @@ async function propagateSelectedLayer() {
   let stopReason = "";
   let currentTarget = null;
   let stopped = false;
+  let sam2Stop = null;
+  let resumeFrame = null;
   try {
     // SAM 2 follows the subject by appearance, so when its CUDA environment is
     // installed the whole range is propagated before the per-frame loop runs.
@@ -1839,7 +1896,11 @@ async function propagateSelectedLayer() {
           paths, seed, item,
           encodeFrame: sam2EncodeFrame,
           encodeMask: sam2EncodeMask,
-          post: postSam2,
+          post: async (body, shots) => {
+            const answer = await postSam2(body, shots);
+            sam2Stop = answer?.stop || null;
+            return answer;
+          },
           isCancelled: () => state.tracking.cancel,
           onPrepare: (done, totalFrames) => {
             // prepared counts the carry frame of every chunk, so it can pass the
@@ -1855,11 +1916,25 @@ async function propagateSelectedLayer() {
         batch.sam2Error = error?.message || String(error);
         sam2Layers = null;
       }
+      // Whatever the outcome, the reason travels with the batch: the summary at
+      // the end is what the user reads, and a notice shown mid-run is gone.
+      if (sam2Stop) batch.sam2Stop = sam2StopText(sam2Stop);
       if (sam2Layers && !sam2Layers.size) {
         sam2Layers = null;
-        batch.sam2Error ||= t("tracking.sam2Empty");
+        // The engine knows why it produced nothing. Keep the reason and the
+        // frame it stopped on: the run used to end here saying only "returned
+        // no layers", with no frame marked and nowhere to continue from.
+        const broken = sam2Stop ? frames.find((frame) => frame.frameIndex === sam2Stop.frame) : null;
+        if (broken) {
+          markTrackingFailed(broken, batch.id);
+          batch.stopped.push(broken);
+          stopReason = sam2Stop.reason || "";
+        } else {
+          batch.sam2Error ||= t("tracking.sam2Empty");
+        }
       }
-      console.info("[CensorStation] sam2 layers:", sam2Layers ? sam2Layers.size : 0, "of", total);
+      console.info("[CensorStation] sam2 layers:", sam2Layers ? sam2Layers.size : 0, "of", total,
+        sam2Stop ? `stop=${sam2Stop.reason}@${sam2Stop.frame}` : "stop=none");
       if (sam2Layers) batch.sam2 = sam2Layers.size;
     } else if (method === "motion") {
       // No CUDA environment: the flow tracker is the only option, and that is
@@ -1867,9 +1942,11 @@ async function propagateSelectedLayer() {
       batch.sam2Info = t("tracking.sam2Off");
     }
     // A failure is not a reason to run a different algorithm behind the user's
-    // back: stop with the reason instead.
-    const skipFlow = Boolean(batch.sam2Error);
-    if (skipFlow) failure = t("tracking.sam2Failed", { message: batch.sam2Error });
+    // back: stop with the reason instead. A stop after SAM 2 already covered
+    // part of the range still runs the loop: it is what turns those polygons
+    // into layers.
+    const skipFlow = Boolean(batch.sam2Error || (batch.sam2Stop && !sam2Layers));
+    if (batch.sam2Error) failure = t("tracking.sam2Failed", { message: batch.sam2Error });
     for (const path of paths) {
       if (skipFlow) break;
       let layer = structuredClone(seed);
@@ -1912,7 +1989,7 @@ async function propagateSelectedLayer() {
           markTrackingFailed(target, batch.id);
           batch.stopped.push(target);
           failedFrame = target.frameIndex;
-          stopReason = "no-mask";
+          stopReason = sam2Stop?.reason || "no-mask";
           stopped = true;
           break;
         }
@@ -1959,16 +2036,22 @@ async function propagateSelectedLayer() {
     setTrackingProgress(done, total, batch.stopped.length || state.tracking.cancel ? "stopped" : "done");
     dialog.close();
     // Land on the frame that broke: that is where the user has to paint, and
-    // the banner only shows on the frame it belongs to.
+    // the banner only shows on the frame it belongs to. A one-frame flash is
+    // the exception: seeding on it can never propagate, so the canvas moves to
+    // the first frame of the settled scene.
     if (batch.stopped.length) {
       const [first] = batch.stopped;
-      const at = state.files.indexOf(first);
+      const family = state.files
+        .filter((file) => file.kind === "gif-frame" && file.gifId === batch.gifId)
+        .sort((a, b) => a.frameIndex - b.frameIndex);
+      const resume = await trackingResumeFrame(family.length ? family : [first], first);
+      resumeFrame = resume;
+      const at = state.files.indexOf(resume);
       if (at >= 0 && at !== state.current) selectQueueItem(at);
       // Continuing from here is a single click: the range now starts on the
-      // frame that broke and runs to the end of the clip.
-      const family = state.files.filter((file) => file.kind === "gif-frame" && file.gifId === batch.gifId);
+      // frame the user has to repaint and runs to the end of the clip.
       const last = family.length ? Math.max(...family.map((file) => file.frameIndex)) : first.frameIndex;
-      $("tracking-start").value = String(first.frameIndex + 1);
+      $("tracking-start").value = String(resume.frameIndex + 1);
       $("tracking-end").value = String(last + 1);
       syncTrackingControls();
     }
@@ -1984,22 +2067,141 @@ async function propagateSelectedLayer() {
         reason: stopReasonText(stopReason),
       },
     );
-    const sam2Note = batch.sam2
-      ? ` ${t("tracking.sam2Done", { count: batch.sam2 })}`
-      : batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}`
-        : batch.sam2Info ? ` ${batch.sam2Info}` : "";
+    const sam2Notes = [];
+    if (batch.sam2) sam2Notes.push(t("tracking.sam2Done", { count: batch.sam2 }));
+    if (batch.sam2Stop) sam2Notes.push(batch.sam2Stop);
+    if (batch.sam2Error) sam2Notes.push(t("tracking.sam2Failed", { message: batch.sam2Error }));
+    if (!sam2Notes.length && batch.sam2Info) sam2Notes.push(batch.sam2Info);
+    const sam2Note = sam2Notes.length ? ` ${sam2Notes.join(" ")}` : "";
     const message = failure || `${summary}${sam2Note}`;
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
     // Keep the range anchored at the frame the user is editing. The next pass
-    // can start from here again when the mask is adjusted.
-    if (!state.tracking.cancel && item.kind === "gif-frame") {
+    // can start from here again when the mask is adjusted. A stop already set
+    // it to the frame the canvas landed on.
+    if (!state.tracking.cancel && !batch.stopped.length && item.kind === "gif-frame") {
       $("tracking-start").value = String(item.frameIndex + 1);
     }
-    // If tracking could not continue, focus that frame so the user can restart there.
-    const failedIndex = failedFrame ? state.files.indexOf(failedFrame) : -1;
-    if (failedIndex >= 0) await showFile(failedIndex);
+    // If tracking could not continue, focus the frame the user must repaint.
+    // The stop branch already resolved it (a flash moves it one frame ahead).
+    const focus = resumeFrame || (typeof failedFrame === "object" ? failedFrame : null);
+    const failedIndex = focus ? state.files.indexOf(focus) : -1;
+    if (failedIndex >= 0 && failedIndex !== state.current) await showFile(failedIndex);
   }
+}
+
+function isInteractiveGifFrame(item) {
+  return Boolean(item?.kind === "gif-frame" && item.gifId && state.interactiveTracking.active && state.interactiveTracking.gifId === item.gifId);
+}
+
+function interactiveNextIndex() {
+  const it = state.interactiveTracking;
+  const item = currentFile();
+  if (isInteractiveGifFrame(item)) {
+    const family = state.files
+      .filter((file) => file.kind === "gif-frame" && file.gifId === item.gifId)
+      .sort((a, b) => a.frameIndex - b.frameIndex);
+    const pos = family.findIndex((f) => f === item);
+    if (pos < 0 || pos >= family.length - 1) return -1;
+    // honor the configured end
+    const next = family[pos + 1];
+    if (!next || next.frameIndex > it.end) return -1;
+    return state.files.indexOf(next);
+  }
+  // images sueltas: usar cola global
+  if (state.current < state.files.length - 1) return state.current + 1;
+  return -1;
+}
+
+function finishInteractiveTracking(messageKey) {
+  const it = state.interactiveTracking;
+  it.active = false;
+  it.paintedThisGesture = false;
+  $("tracking-interactive-start").disabled = false;
+  $("tracking-interactive-stop").disabled = true;
+  $("tracking-skip").disabled = true;
+  syncTrackingControls();
+  if (messageKey) setNotice(t(messageKey), "");
+  renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
+}
+
+async function advanceInteractiveTracking() {
+  const item = currentFile();
+  if (!item) return;
+  // mark edited
+  const layer = item.detections[state.selected];
+  if (layer && layerHasArea(layer) && item.status !== "approved" && item.status !== "rejected") {
+    item.status = "edited";
+  }
+  const next = interactiveNextIndex();
+  if (next < 0) {
+    finishInteractiveTracking("tracking.interactiveDone");
+    return;
+  }
+  await showFile(next);
+  const nextItem = currentFile();
+  // preparar capa vacía para pintar en el siguiente frame
+  if (nextItem && !nextItem.detections.length) {
+    createManualLayer(nextItem);
+    renderLayers(); draw(); syncControls(); renderQueue();
+  }
+  setNotice(t("tracking.interactiveHint"), "");
+}
+
+function startInteractiveTracking() {
+  const item = currentFile();
+  if (!item?.image) return;
+  const frames = item.kind === "gif-frame"
+    ? state.files.filter((file) => file.kind === "gif-frame" && file.gifId === item.gifId)
+    : state.files;
+  if (frames.length < 1) { setNotice(t("tracking.range"), "error"); return; }
+  const range = readTrackingRange ? readTrackingRange(frames) : null;
+  let start = item.frameIndex ?? 0;
+  let end = frames.length ? Math.max(...frames.map((f) => (f.frameIndex ?? state.files.indexOf(f)))) : start;
+  if (item.kind === "gif-frame") {
+    start = Number($("tracking-start").value) - 1;
+    end = Number($("tracking-end").value) - 1;
+    const fam = frames;
+    const sFrame = fam.find((f) => f.frameIndex === start) || item;
+    const eFrame = fam.find((f) => f.frameIndex === end) || fam[fam.length - 1];
+    start = sFrame.frameIndex;
+    end = eFrame.frameIndex;
+  } else {
+    start = state.current;
+    end = state.files.length - 1;
+  }
+  state.interactiveTracking = { active: true, gifId: item.gifId, start, end, paintedThisGesture: false };
+  $("tracking-interactive-start").disabled = true;
+  $("tracking-interactive-stop").disabled = false;
+  $("tracking-skip").disabled = false;
+  syncTrackingControls();
+  // asegurar capa en el frame actual si no hay
+  if (!item.detections.length) { createManualLayer(item); renderLayers(); draw(); syncControls(); renderQueue(); }
+  setNotice(t("tracking.interactiveStarted"), "");
+}
+
+function stopInteractiveTracking() {
+  state.interactiveTracking.active = false;
+  state.interactiveTracking.paintedThisGesture = false;
+  $("tracking-interactive-start").disabled = false;
+  $("tracking-interactive-stop").disabled = true;
+  $("tracking-skip").disabled = true;
+  syncTrackingControls();
+  setNotice(t("tracking.interactiveStopped"), "");
+  renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
+}
+
+function skipInteractiveFrame() {
+  if (!state.interactiveTracking.active) return;
+  const item = currentFile();
+  if (item && item.status !== "approved" && item.status !== "rejected") item.status = "pending";
+  const next = interactiveNextIndex();
+  if (next < 0) { finishInteractiveTracking("tracking.interactiveDone"); return; }
+  showFile(next).then(() => {
+    const ni = currentFile();
+    if (ni && !ni.detections.length) { createManualLayer(ni); renderLayers(); draw(); syncControls(); renderQueue(); }
+    setNotice(t("tracking.interactiveHint"), "");
+  });
 }
 
 function undoPropagation() {
@@ -2021,7 +2223,21 @@ function undoPropagation() {
   renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();
 }
 
-$("tracking-run")?.addEventListener("click", () => propagateSelectedLayer().catch((error) => setNotice(t("tracking.error", { message: error.message }), "error")));
+function trackingMode() {
+  return $("tracking-mode")?.value === "interactive" ? "interactive" : "auto";
+}
+
+function startTrackingFromMode() {
+  if (trackingMode() === "auto") {
+    return propagateSelectedLayer().catch((error) => setNotice(t("tracking.error", { message: error.message }), "error"));
+  }
+  return startInteractiveTracking();
+}
+
+$("tracking-interactive-start")?.addEventListener("click", () => startTrackingFromMode());
+$("tracking-mode")?.addEventListener("change", syncTrackingControls);
+$("tracking-interactive-stop")?.addEventListener("click", () => stopInteractiveTracking());
+$("tracking-skip")?.addEventListener("click", () => skipInteractiveFrame());
 $("tracking-undo")?.addEventListener("click", undoPropagation);
 for (const id of ["tracking-start", "tracking-end"]) $(id)?.addEventListener("input", syncTrackingControls);
 function cancelTracking() { state.tracking.cancel = true; $("tracking-cancel").disabled = true; }
@@ -2682,10 +2898,13 @@ async function detectAll() {
         failures.push({ item, error });
       }
       done += 1;
-      if (state.current === index) {
-        state.selected = item.detections.length
-          ? Math.min(Math.max(state.selected, 0), item.detections.length - 1)
-          : -1;
+      // Follow the analysis: every censored frame jumps into the canvas so the
+      // user watches each result appear, instead of staring at a stale frame
+      // until the batch ends. Frames without detections stay in the queue.
+      if (item.detections.length) {
+        await showFile(index);
+      } else if (state.current === index) {
+        state.selected = -1;
         renderLayers();
         syncControls();
         draw();
@@ -2857,6 +3076,7 @@ function makeOptimizerFile(file) { return { file, name: file.name, url: URL.crea
 function formatBytes(bytes) { if (!bytes) return "—"; if (bytes < 1024) return `${bytes} B`; if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`; return `${(bytes / 1024 / 1024).toFixed(2)} MB`; }
 function optimizerStatus(item) { return item.optimizedBlob ? t("optimizer.ready") : t("optimizer.pending"); }
 
+
 async function readImageFolder(handle, { includeVideo = false } = {}) {
   const files = [];
   for await (const entry of handle.values()) {
@@ -2867,6 +3087,8 @@ async function readImageFolder(handle, { includeVideo = false } = {}) {
   }
   return files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
+// __READ_IMAGE_FOLDER_END__
+
 
 function renderOptimizerQueue() {
   const list = $("optimizer-file-list");
@@ -3225,6 +3447,15 @@ if (Number($("threshold").value) === 35) {
   setUiSignal("thresholdValue", "85%");
 }
 applyStoredSettings();
+// Lowered default (must run AFTER applyStoredSettings, which would otherwise
+// restore a stored 85): the NSFW battery showed 85% misses most sensitive
+// regions (9/27 frames) while 25% catches them (15/27). Existing installs
+// stored at the old default migrate to 25% once, on first load after update.
+if (Number($("threshold").value) === 85) {
+  $("threshold").value = "25";
+  setUiSignal("thresholdValue", "25%");
+  persistSettings();
+}
 applyLanguage();
 syncControls();
 document.addEventListener("change", persistSettings);

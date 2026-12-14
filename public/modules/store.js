@@ -33,6 +33,7 @@ const initialState = {
   },
   queueSelection: new Set(),
   tracking: { available: false, server: false, active: false, cancel: false, gifId: null, frameKey: "", history: [] },
+  interactiveTracking: { active: false, gifId: null, start: 0, end: 0, paintedThisGesture: false },
   playback: { active: false, timer: 0, token: 0, frames: [], index: 0, savedIndex: -1, savedSelected: -1 },
 };
 

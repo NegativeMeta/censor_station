@@ -472,7 +472,7 @@ export function createWebDetector() {
     unload() {
       return unloadSession();
     },
-    async detect(image, { threshold = 0.85, classes = [], maskThreshold = 0.58, detailed = false, aggressive = false, diagnostics = false } = {}) {
+    async detect(image, { threshold = 0.25, classes = [], maskThreshold = 0.58, detailed = false, aggressive = false, diagnostics = false } = {}) {
       const { ort, session } = await loadSession();
       const width = image.naturalWidth || image.width;
       const height = image.naturalHeight || image.height;

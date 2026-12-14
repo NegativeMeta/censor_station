@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   brushSize: 24,
   padding: 8,
-  threshold: 85,
+  threshold: 25,
   maskThreshold: 90,
   maskInset: 1,
   gifTargetSize: 16,

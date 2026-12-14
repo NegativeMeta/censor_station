@@ -36,7 +36,7 @@ test("gif extraction streams live progress", () => {
   assert.match(appSource, /onExtractProgress/);
 });
 
-test("analysis cancellation waits for the current image and the default threshold is 85 percent", () => {
+test("analysis cancellation waits for the current image and the default threshold is 25 percent", () => {
   assert.match(appSource, /function requestAnalysisCancel\(\)/);
   assert.match(appSource, /cancelRequested && done < total/);
   assert.match(appSource, /analysis\.cancelled/);
@@ -45,11 +45,11 @@ test("analysis cancellation waits for the current image and the default threshol
   assert.match(editorSource, /id="cancel-analysis"/);
   const settingsSource = readFileSync(new URL("../src/components/SettingsPanel.jsx", import.meta.url), "utf8");
   assert.match(settingsSource, /id="threshold-value">\{thresholdValue\.value\}/);
-  assert.match(settingsSource, /id="threshold"[^>]*value=\{sliderNumber\(thresholdValue, 85\)\}/);
+  assert.match(settingsSource, /id="threshold"[^>]*value=\{sliderNumber\(thresholdValue, 25\)\}/);
   const serverSource = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
-  assert.match(serverSource, /clamp\(payload\.threshold, 0\.01, 0\.99, 0\.85\)/);
+  assert.match(serverSource, /clamp\(payload\.threshold, 0\.01, 0\.99, 0\.25\)/);
   const detectorSource = readFileSync(new URL("../src/webDetector.js", import.meta.url), "utf8");
-  assert.match(detectorSource, /threshold = 0\.85/);
+  assert.match(detectorSource, /threshold = 0\.25/);
 });
 
 test("all gif frames queue as pending images with timing metadata", () => {

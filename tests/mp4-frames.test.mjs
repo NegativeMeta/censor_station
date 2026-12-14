@@ -48,7 +48,7 @@ test("folder intake keeps MP4 out of the image optimizer unless video is explici
     mimeFromName: (name) => /\.(png|gif|mp4)$/i.test(name) ? "supported" : "",
     updateFolderLoading: () => {},
   };
-  vm.runInNewContext(functionBlock("async function readImageFolder(", "\n\nfunction renderOptimizerQueue()"), context);
+  vm.runInNewContext(functionBlock("async function readImageFolder(", "// __READ_IMAGE_FOLDER_END__"), context);
   const entries = ["image.png", "animation.gif", "clip.mp4"].map((name) => ({
     kind: "file",
     name,

@@ -77,7 +77,7 @@ export function SettingsPanel() {
         <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">{brushSizeValue.value}</output></div>
         <input id="brush-size" type="range" min="4" max="120" value={sliderNumber(brushSizeValue, 24)} disabled />
         <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><HelpTip textKey="controls.thresholdHelp" label="Ayuda sobre el umbral automático">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</HelpTip></span><output id="threshold-value">{thresholdValue.value}</output></div>
-        <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 85)} />
+        <input id="threshold" type="range" min="10" max="90" value={sliderNumber(thresholdValue, 25)} />
         <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="scan-level" data-i18n="controls.scanLevel">Intensidad del escaneo</label><HelpTip textKey="controls.scanLevelHelp" label="Ayuda sobre la intensidad del escaneo">Rápido mira la imagen una sola vez. Equilibrado también se acerca a las zonas dudosas. A fondo revisa cada rincón: tarda más y puede marcar cosas que estaban bien.</HelpTip></span><output id="scan-level-value">{scanLevelLabel.value}</output></div>
         <input id="scan-level" type="range" min="1" max="3" step="1" value={sliderNumber(scanLevelValue, 2)} />
         <div hidden>
@@ -118,9 +118,12 @@ export function SettingsPanel() {
         <select id="tracking-method" className="select"><option value="motion" data-i18n="tracking.motion">Follow motion</option><option value="fixed" data-i18n="tracking.fixed">Fixed position</option></select>
         <label className="global-toggle"><input id="tracking-snap" type="checkbox" defaultChecked /><span className="field-label" data-i18n="tracking.snapDetections">Snap to analyzed detections</span></label>
         <div className="tracking-range"><label><span data-i18n="tracking.start">First frame</span><input id="tracking-start" type="number" min="1" defaultValue="1" /></label><label><span data-i18n="tracking.end">Last frame</span><input id="tracking-end" type="number" min="1" defaultValue="1" /></label></div>
-        <button id="tracking-run" className="button secondary" disabled data-i18n="tracking.run">Propagate layer</button>
+        <div className="tracking-mode-row"><label className="field-label" htmlFor="tracking-mode" data-i18n="tracking.mode">Mode</label><select id="tracking-mode" className="select"><option value="auto" data-i18n="tracking.modeAuto">Automatic (SAM 2 / motion)</option><option value="interactive" data-i18n="tracking.modeInteractive">Interactive (paint frame by frame)</option></select></div>
+        <button id="tracking-skip" className="button secondary" disabled data-i18n="tracking.skipFrame">Skip frame</button>
+        <button id="tracking-interactive-start" className="button secondary" disabled data-i18n="tracking.interactiveStart">Start</button>
+        <button id="tracking-interactive-stop" className="button ghost-danger" disabled data-i18n="tracking.interactiveStop">Stop interactive</button>
         <button id="tracking-undo" className="button ghost-danger" disabled data-i18n="tracking.undo">Undo propagation</button>
-      </Accordion>
+        </Accordion>
 
       <dialog id="tracking-dialog" className="tracking-dialog" aria-labelledby="tracking-title">
         <h2 id="tracking-title" data-i18n="tracking.title">FRAME TRACKING</h2>

@@ -1,5 +1,7 @@
 // Translations and language selection. The controller imports `t` and the
+
 // live `currentLanguage` binding; setLanguage updates storage and the binding.
+
 const TRANSLATIONS = {
   es: {
     "tabs.censor": "CENSURA", "tabs.optimizer": "OPTIMIZAR",
@@ -203,6 +205,7 @@ const GLOBAL_UI_COPY = {
 for (const language of Object.keys(GLOBAL_UI_COPY)) Object.assign(ADDITIONAL_TRANSLATIONS[language], GLOBAL_UI_COPY[language]);
 
 const languageStorage = typeof localStorage === "undefined" ? null : localStorage;
+
 export let currentLanguage = languageStorage?.getItem("censor-station-language") || "es";
 if (!TRANSLATIONS[currentLanguage]) currentLanguage = "es";
 
@@ -211,11 +214,18 @@ export function t(key, values = {}) {
   return Object.entries(values).reduce((result, [name, value]) => result.replaceAll(`{${name}}`, String(value)), text);
 }
 
+
+
 export function setLanguage(next) {
+
   currentLanguage = TRANSLATIONS[next] ? next : "es";
+
   languageStorage?.setItem("censor-station-language", currentLanguage);
+
   return currentLanguage;
+
 }
+
 const TRACKING_COPY = {
   en: ["FRAME TRACKING", "Carries the marked area to the other frames and lets it adjust itself. Check the result.", "Direction", "Both directions", "Forward", "Backward", "Method", "Follow motion", "Fixed position", "First frame", "Last frame", "Propagate layer", "Undo propagation", "Processing {done}/{total} · frame {frame}", "Added {count} layers. Stopped at frames: {frames}. Review the results.", "Added {count} layers. Review the results.", "Propagation undone ({count} layers).", "Paint or select a nonempty area first.", "The range must include the current frame.", "Tracking failed: {message}", "Cancelled. {count} layers added; review or undo them.", "Tracking lost"],
   es: ["SEGUIMIENTO", "Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.", "Dirección", "Ambas direcciones", "Adelante", "Atrás", "Método", "Seguir movimiento", "Posición fija", "Primer frame", "Último frame", "Propagar capa", "Deshacer propagación", "Procesando {done}/{total} · frame {frame}", "{count} capas añadidas. Se detuvo en los frames: {frames}. Revisa los resultados.", "{count} capas añadidas. Revisa los resultados.", "Propagación deshecha ({count} capas).", "Primero pinta o selecciona una zona con contenido.", "El rango debe incluir el frame actual.", "Falló el seguimiento: {message}", "Cancelado. {count} capas añadidas; revísalas o deshazlas.", "Seguimiento perdido"],
@@ -304,6 +314,61 @@ const TRACKING_REASON_ELSEWHERE = {
 };
 for (const [language, label] of Object.entries(TRACKING_REASON_ELSEWHERE)) {
   TRANSLATIONS[language]["tracking.reasonElsewhere"] = label;
+}
+
+// Interactive mode: paint a mask on one frame, lift the mouse, move on.
+const INTERACTIVE_TRACKING_COPY = {
+  en: {
+    "tracking.mode": "Mode",
+    "tracking.modeAuto": "Automatic (SAM 2 / motion)",
+    "tracking.modeInteractive": "Interactive (paint frame by frame)",
+    "tracking.skipFrame": "Skip frame",
+    "tracking.interactiveStart": "Start",
+    "tracking.interactiveStop": "Stop interactive",
+    "tracking.interactiveStarted": "Interactive mode: paint the area, then lift the mouse to move to the next frame. Use “Skip frame” to leave one untouched.",
+    "tracking.interactiveHint": "Painted. Moved to the next frame; paint again or skip.",
+    "tracking.interactiveStopped": "Interactive mode stopped.",
+    "tracking.interactiveDone": "Interactive pass finished. Review the frames and save when ready.",
+  },
+  es: {
+    "tracking.mode": "Modo",
+    "tracking.modeAuto": "Automático (SAM 2 / movimiento)",
+    "tracking.modeInteractive": "Interactivo (pintar frame a frame)",
+    "tracking.skipFrame": "Omitir frame",
+    "tracking.interactiveStart": "Iniciar",
+    "tracking.interactiveStop": "Detener interactivo",
+    "tracking.interactiveStarted": "Modo interactivo: pinta la zona y levanta el mouse para pasar al siguiente frame. Usa «Omitir frame» para dejar uno sin tocar.",
+    "tracking.interactiveHint": "Pintado. Pasé al siguiente frame; pinta de nuevo o omite.",
+    "tracking.interactiveStopped": "Modo interactivo detenido.",
+    "tracking.interactiveDone": "Pase interactivo terminado. Revisa los frames y guarda cuando estés listo.",
+  },
+  ja: {
+    "tracking.mode": "モード",
+    "tracking.modeAuto": "自動 (SAM 2 / 動き)",
+    "tracking.modeInteractive": "インタラクティブ (フレームごとに描画)",
+    "tracking.skipFrame": "フレームをスキップ",
+    "tracking.interactiveStart": "開始",
+    "tracking.interactiveStop": "インタラクティブ停止",
+    "tracking.interactiveStarted": "インタラクティブモード: 範囲を描いてマウスを離すと次のフレームへ進みます。「フレームをスキップ」で未処理のままにできます。",
+    "tracking.interactiveHint": "描画しました。次のフレームへ進みました。もう一度描くかスキップしてください。",
+    "tracking.interactiveStopped": "インタラクティブモードを停止しました。",
+    "tracking.interactiveDone": "インタラクティブ処理が完了しました。フレームを確認し、準備ができたら保存してください。",
+  },
+  zh: {
+    "tracking.mode": "模式",
+    "tracking.modeAuto": "自动 (SAM 2 / 运动)",
+    "tracking.modeInteractive": "交互 (逐帧绘制)",
+    "tracking.skipFrame": "跳过帧",
+    "tracking.interactiveStart": "开始",
+    "tracking.interactiveStop": "停止交互",
+    "tracking.interactiveStarted": "交互模式：绘制区域后松开鼠标即可进入下一帧。使用「跳过帧」可保持某帧不处理。",
+    "tracking.interactiveHint": "已绘制。已移动到下一帧；请继续绘制或跳过。",
+    "tracking.interactiveStopped": "交互模式已停止。",
+    "tracking.interactiveDone": "交互处理完成。请检查帧，准备好后保存。",
+  },
+};
+for (const [language, copy] of Object.entries(INTERACTIVE_TRACKING_COPY)) {
+  Object.assign(TRANSLATIONS[language], copy);
 }
 
 // Overlay on the frame where the run lost the subject.

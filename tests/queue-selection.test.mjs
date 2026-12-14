@@ -82,7 +82,7 @@ test("Analyze images uses multiple selected images, but one or none means the wh
 
   assert.deepEqual(processed, ["one.png", "three.png"]);
   assert.equal(files[2].detections[0].score, 0.9);
-  assert.equal(currentImageRefreshes, 1);
+  assert.equal(currentImageRefreshes, 0);
   assert.deepEqual([...state.queueSelection], [0, 2]);
   assert.ok(notices.includes("queue.analysisPartial:1:1"));
   assert.deepEqual(progress.at(-1), ["finish"]);

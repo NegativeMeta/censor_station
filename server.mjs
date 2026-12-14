@@ -21,10 +21,25 @@ const MAX_GIF_ASSEMBLY_REQUEST_BYTES = 1024 * 1024 * 1024;
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
+  // ONNX Runtime loads its .wasm kernels with WebAssembly.instantiateStreaming,
+  // which requires this exact type; anything else falls back to a slower
+  // ArrayBuffer instantiation (and logs a console error).
+  ".wasm": "application/wasm",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".gif": "image/gif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".onnx": "application/octet-stream",
 };
 
 function sendJson(response, status, body) {
@@ -38,7 +53,7 @@ async function detect(request, response) {
     const { mime, data } = decodeDataUrl(payload.dataUrl);
     const result = await withTemporaryImage({ data, mime, prefix: "autocensor-" }, async ({ imagePath }) => detectorWorker.request({
       imagePath,
-      threshold: clamp(payload.threshold, 0.01, 0.99, 0.85),
+      threshold: clamp(payload.threshold, 0.01, 0.99, 0.25),
       classes: Array.isArray(payload.classes) ? payload.classes : [],
       detailed: Boolean(payload.detailed),
       aggressive: Boolean(payload.aggressive),
