@@ -227,10 +227,10 @@ export function setLanguage(next) {
 }
 
 const TRACKING_COPY = {
-  en: ["FRAME TRACKING", "Carries the marked area to the other frames and lets it adjust itself. Check the result.", "Direction", "Both directions", "Forward", "Backward", "Method", "Follow motion", "Fixed position", "First frame", "Last frame", "Propagate layer", "Undo propagation", "Processing {done}/{total} · frame {frame}", "Added {count} layers. Stopped at frames: {frames}. Review the results.", "Added {count} layers. Review the results.", "Propagation undone ({count} layers).", "Paint or select a nonempty area first.", "The range must include the current frame.", "Tracking failed: {message}", "Cancelled. {count} layers added; review or undo them.", "Tracking lost"],
-  es: ["SEGUIMIENTO", "Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.", "Dirección", "Ambas direcciones", "Adelante", "Atrás", "Método", "Seguir movimiento", "Posición fija", "Primer frame", "Último frame", "Propagar capa", "Deshacer propagación", "Procesando {done}/{total} · frame {frame}", "{count} capas añadidas. Se detuvo en los frames: {frames}. Revisa los resultados.", "{count} capas añadidas. Revisa los resultados.", "Propagación deshecha ({count} capas).", "Primero pinta o selecciona una zona con contenido.", "El rango debe incluir el frame actual.", "Falló el seguimiento: {message}", "Cancelado. {count} capas añadidas; revísalas o deshazlas.", "Seguimiento perdido"],
-  ja: ["フレーム追跡", "選択した範囲を他のフレームにも広げ、自動で調整します。結果を確認してください。", "方向", "両方向", "前へ", "後ろへ", "方法", "動きを追跡", "固定位置", "開始フレーム", "終了フレーム", "レイヤーを伝播", "伝播を元に戻す", "処理中 {done}/{total} · フレーム {frame}", "{count}レイヤー追加。停止フレーム: {frames}。確認してください。", "{count}レイヤー追加。確認してください。", "伝播を元に戻しました（{count} レイヤー）。", "先に範囲を描画または選択してください。", "範囲には現在のフレームを含めてください。", "追跡失敗: {message}", "キャンセル。{count}レイヤー追加。確認するか元に戻してください。", "追跡が失われました"],
-  zh: ["帧追踪", "把标记的区域扩展到其他帧并自动调整。请检查结果。", "方向", "双向", "向前", "向后", "方法", "跟随运动", "固定位置", "起始帧", "结束帧", "传播图层", "撤销传播", "处理中 {done}/{total} · 帧 {frame}", "已添加 {count} 个图层。停止帧：{frames}。请检查结果。", "已添加 {count} 个图层。请检查结果。", "已撤销传播（{count} 个图层）。", "请先绘制或选择非空区域。", "范围必须包含当前帧。", "追踪失败：{message}", "已取消。添加了 {count} 个图层；请检查或撤销。", "追踪丢失"],
+  en: ["FRAME TRACKING", "Carries the marked area to the other frames and lets it adjust itself. Check the result.", "Direction", "Both directions", "Forward", "Backward", "Method", "Follow motion", "Fixed position", "First frame", "Last frame", "Propagate layer", "Undo propagation", "Processing {done}/{total} · frame {frame}", "Added {count} layers. Stopped at frames: {frames}. Review the results.", "Added {count} layers. Have a look when you can.", "Propagation undone ({count} layers).", "Paint or select a nonempty area first.", "The range must include the current frame.", "Tracking failed: {message}", "Cancelled. {count} layers added — keep them or undo them, whatever you prefer.", "Tracking lost"],
+  es: ["SEGUIMIENTO", "Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.", "Dirección", "Ambas direcciones", "Adelante", "Atrás", "Método", "Seguir movimiento", "Posición fija", "Primer frame", "Último frame", "Propagar capa", "Deshacer propagación", "Procesando {done}/{total} · frame {frame}", "{count} capas añadidas. Se detuvo en los frames: {frames}. Revisa los resultados.", "{count} capas añadidas. Échales un vistazo cuando puedas.", "Propagación deshecha ({count} capas).", "Primero pinta o selecciona una zona con contenido.", "El rango debe incluir el frame actual.", "Falló el seguimiento: {message}", "Cancelado. Añadí {count} capas; quédate con ellas o deshazlas, como prefieras.", "Seguimiento perdido"],
+  ja: ["フレーム追跡", "選択した範囲を他のフレームにも広げ、自動で調整します。結果を確認してください。", "方向", "両方向", "前へ", "後ろへ", "方法", "動きを追跡", "固定位置", "開始フレーム", "終了フレーム", "レイヤーを伝播", "伝播を元に戻す", "処理中 {done}/{total} · フレーム {frame}", "{count}レイヤー追加。停止フレーム: {frames}。確認してください。", "{count}レイヤー追加。時間のあるときに見てみてください。", "伝播を元に戻しました（{count} レイヤー）。", "先に範囲を描画または選択してください。", "範囲には現在のフレームを含めてください。", "追跡失敗: {message}", "キャンセルしました。{count}レイヤー追加済みです。残すか元に戻すか、お好みでどうぞ。", "追跡が失われました"],
+  zh: ["帧追踪", "把标记的区域扩展到其他帧并自动调整。请检查结果。", "方向", "双向", "向前", "向后", "方法", "跟随运动", "固定位置", "起始帧", "结束帧", "传播图层", "撤销传播", "处理中 {done}/{total} · 帧 {frame}", "已添加 {count} 个图层。停止帧：{frames}。请检查结果。", "已添加 {count} 个图层，有空时看看吧。", "已撤销传播（{count} 个图层）。", "请先绘制或选择非空区域。", "范围必须包含当前帧。", "追踪失败：{message}", "已取消，添加了 {count} 个图层。想留着或者撤销都可以。", "追踪丢失"],
 };
 const TRACKING_KEYS = ["title", "help", "direction", "both", "forward", "backward", "method", "motion", "fixed", "start", "end", "run", "undo", "progress", "stopped", "done", "undone", "empty", "range", "error", "cancelled", "lost"];
 for (const [language, copy] of Object.entries(TRACKING_COPY)) {
@@ -259,45 +259,24 @@ for (const [language, label] of Object.entries(TRACKING_SAM2_WASM)) {
   TRANSLATIONS[language]["tracking.sam2Wasm"] = label;
 }
 
-// The mask left the subject: stop rather than paint the whole body.
+// The mask left the subject: stop rather than paint the whole body. The
+// reason stays in the console; the notice only says what to do next.
 const TRACKING_SAM2_STOPPED = {
-  en: "Tracking stopped at frame {frame}: the mask jumped to the whole body. Paint the area again on that frame and continue from there.",
-  es: "El seguimiento se detuvo en el frame {frame}: la máscara saltó al cuerpo entero. Repinta la zona en ese frame y sigue desde ahí.",
-  ja: "フレーム {frame} で追跡を停止しました: マスクが全身に広がりました。そのフレームで範囲を描き直してから続けてください。",
-  zh: "在第 {frame} 帧停止跟踪：蒙版扩展到整个身体。请在该帧重新绘制区域后再继续。",
+  en: "Tracking stopped at frame {frame}. Repaint the area whenever you're ready.",
+  es: "El seguimiento se detuvo en el frame {frame}. Repinta la zona cuando quieras.",
+  ja: "フレーム {frame} で追跡が止まりました。準備ができたら範囲を描き直してください。",
+  zh: "在第 {frame} 帧追踪停下来了，准备好后重新绘制区域就好。",
 };
 for (const [language, label] of Object.entries(TRACKING_SAM2_STOPPED)) {
   TRANSLATIONS[language]["tracking.sam2Stopped"] = label;
 }
 
-// A flash or a cut: the frames themselves no longer show the same scene.
-const TRACKING_SAM2_SCENE = {
-  en: "Tracking stopped at frame {frame}: the scene changed (a flash or a cut). Paint the area again after it and continue from there.",
-  es: "El seguimiento se detuvo en el frame {frame}: la escena cambió (un flash o un corte). Repinta la zona después de ese cambio y sigue desde ahí.",
-  ja: "フレーム {frame} で追跡を停止しました: シーンが切り替わりました（フラッシュやカット）。その後のフレームで範囲を描き直してから続けてください。",
-  zh: "在第 {frame} 帧停止跟踪：场景发生了变化（闪光或剪辑）。请在其后重新绘制区域再继续。",
-};
-for (const [language, label] of Object.entries(TRACKING_SAM2_SCENE)) {
-  TRANSLATIONS[language]["tracking.sam2Scene"] = label;
-}
-
-// SAM 2 is no longer sure the box still holds the subject.
-const TRACKING_SAM2_UNSURE = {
-  en: "Tracking stopped at frame {frame}: SAM 2 was no longer sure that was the subject. Paint the area again on that frame and continue.",
-  es: "El seguimiento se detuvo en el frame {frame}: SAM 2 ya no estaba seguro de que eso fuera el objeto. Repinta la zona en ese frame y continúa.",
-  ja: "フレーム {frame} で追跡を停止しました: SAM 2 が対象だと確信できなくなりました。そのフレームで範囲を描き直してから続けてください。",
-  zh: "在第 {frame} 帧停止跟踪：SAM 2 不再确定那是目标。请在该帧重新绘制区域后继续。",
-};
-for (const [language, label] of Object.entries(TRACKING_SAM2_UNSURE)) {
-  TRANSLATIONS[language]["tracking.sam2Unsure"] = label;
-}
-
 // The bar carries the progress; these lines only say what it is doing.
 const TRACKING_METER = {
-  en: { running: "Following the subject…", stopped: "Stopped: paint this frame to continue", done: "Finished" },
-  es: { running: "Siguiendo el objeto…", stopped: "Detenido: repinta este frame para continuar", done: "Terminado" },
-  ja: { running: "対象を追跡中…", stopped: "停止しました: このフレームを描き直すと続行できます", done: "完了" },
-  zh: { running: "正在跟随目标…", stopped: "已停止：重新绘制此帧后继续", done: "完成" },
+  en: { running: "Following the subject…", stopped: "Paused: repaint this frame whenever you like", done: "Finished" },
+  es: { running: "Siguiendo el objeto…", stopped: "En pausa: repinta este frame cuando quieras", done: "Terminado" },
+  ja: { running: "対象を追跡中…", stopped: "一時停止中: 準備ができたらこのフレームを描き直してください", done: "完了" },
+  zh: { running: "正在跟随目标…", stopped: "已暂停：准备好后重新绘制此帧即可", done: "完成" },
 };
 for (const [language, labels] of Object.entries(TRACKING_METER)) {
   TRANSLATIONS[language]["tracking.meterRunning"] = labels.running;
@@ -373,10 +352,10 @@ for (const [language, copy] of Object.entries(INTERACTIVE_TRACKING_COPY)) {
 
 // Overlay on the frame where the run lost the subject.
 const TRACKING_LOST_OVERLAY = {
-  en: { title: "TRACKING LOST", hint: "Paint the area again on this frame, then propagate from here." },
-  es: { title: "SEGUIMIENTO PERDIDO", hint: "Repinta la zona en este frame y vuelve a propagar desde aquí." },
-  ja: { title: "追跡失敗", hint: "このフレームで範囲を描き直し、ここから追跡をやり直してください。" },
-  zh: { title: "跟踪丢失", hint: "请在该帧重新绘制区域，然后从这里继续跟踪。" },
+  en: { title: "TRACKING PAUSED", hint: "Paint the area on this frame and carry on whenever you like." },
+  es: { title: "SEGUIMIENTO EN PAUSA", hint: "Repinta la zona en este frame y seguimos cuando quieras." },
+  ja: { title: "追跡を一時停止", hint: "このフレームで範囲を描き直せば、いつでも続きを追跡できます。" },
+  zh: { title: "追踪已暂停", hint: "在这一帧重新绘制区域，随时可以继续跟踪。" },
 };
 for (const [language, labels] of Object.entries(TRACKING_LOST_OVERLAY)) {
   TRANSLATIONS[language]["tracking.lostTitle"] = labels.title;
@@ -399,13 +378,13 @@ for (const [language, labels] of Object.entries(TRACKING_STOP_REASONS)) {
 // Stop messages: tracking halts instead of dragging a mask that no longer fits,
 // and the user is asked to repaint the mask on that frame.
 const TRACKING_STOP_COPY = {
-  en: ["Added {count} layers. Tracking stopped at frame {frame}: {reason}. Paint the mask again on that frame and propagate from there.",
+  en: ["Added {count} layers. Tracking stopped at frame {frame} — repaint the area there and press start whenever you like.",
     "the scene changed", "not enough confidence"],
-  es: ["{count} capas añadidas. Seguimiento detenido en el frame {frame}: {reason}. Repinta la máscara en ese frame y vuelve a propagar desde ahí.",
+  es: ["{count} capas añadidas. El seguimiento se detuvo en el frame {frame}; repinta la zona y dale a Iniciar cuando quieras.",
     "la escena cambió", "no hay confianza suficiente"],
-  ja: ["{count}レイヤー追加。フレーム {frame} で追跡を停止しました: {reason}。そのフレームでマスクを描き直してから再開してください。",
+  ja: ["{count}レイヤー追加。フレーム {frame} で追跡が止まりました。そのフレームで範囲を描いて、準備ができたら「開始」を押してください。",
     "シーンが切り替わりました", "信頼度が不足しています"],
-  zh: ["已添加 {count} 个图层。在第 {frame} 帧停止追踪：{reason}。请在该帧重新绘制遮罩后再继续。",
+  zh: ["已添加 {count} 个图层。在第 {frame} 帧追踪停下来了，重新绘制区域后随时可以点开始。",
     "场景已切换", "置信度不足"],
 };
 for (const [language, copy] of Object.entries(TRACKING_STOP_COPY)) {
@@ -441,10 +420,10 @@ for (const [language, copy] of Object.entries(TRACKING_SAM2_COPY)) {
 
 // Why the neural pass did not run: the summary says it instead of hiding it.
 const TRACKING_SAM2_STATUS = {
-  en: ["SAM 2 was not used: {message}", "SAM 2 is not available in this mode."],
-  es: ["SAM 2 no se usó: {message}", "SAM 2 no está disponible en este modo."],
-  ja: ["SAM 2 は使われませんでした: {message}", "このモードでは SAM 2 を使えません。"],
-  zh: ["未使用 SAM 2: {message}", "此模式不支持 SAM 2。"],
+  en: ["I could not finish the tracking: {message}.", "SAM 2 is not available in this mode."],
+  es: ["No pude terminar el seguimiento: {message}.", "SAM 2 no está disponible en este modo."],
+  ja: ["追跡を最後までできませんでした: {message}。", "このモードでは SAM 2 を使えません。"],
+  zh: ["追踪没能做完：{message}。", "此模式不支持 SAM 2。"],
 };
 for (const [language, copy] of Object.entries(TRACKING_SAM2_STATUS)) {
   TRANSLATIONS[language]["tracking.sam2Failed"] = copy[0];
@@ -453,10 +432,10 @@ for (const [language, copy] of Object.entries(TRACKING_SAM2_STATUS)) {
 
 // The predictor answered but produced no usable outline at all.
 const TRACKING_SAM2_EMPTY = {
-  en: "SAM 2 returned no layers",
-  es: "SAM 2 no devolvió ninguna capa",
-  ja: "SAM 2 はレイヤーを返しませんでした",
-  zh: "SAM 2 没有返回任何图层",
+  en: "I lost sight of the subject",
+  es: "perdí de vista al sujeto",
+  ja: "被写体を見失いました",
+  zh: "跟丢了主体",
 };
 for (const [language, label] of Object.entries(TRACKING_SAM2_EMPTY)) {
   TRANSLATIONS[language]["tracking.sam2Empty"] = label;

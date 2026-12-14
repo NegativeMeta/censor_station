@@ -1655,10 +1655,9 @@ function stopReasonText(reason) {
  * produced nothing only said "SAM 2 returned no layers".
  */
 function sam2StopText(stop) {
-  const key = stop.reason === "scene" ? "tracking.sam2Scene"
-    : stop.reason === "score" ? "tracking.sam2Unsure"
-      : "tracking.sam2Stopped";
-  return t(key, { frame: stop.frame + 1 });
+  // One generic sentence: which guard fired is diagnosis, and the console has
+  // it. The user only needs the frame and what to do next.
+  return t("tracking.sam2Stopped", { frame: stop.frame + 1 });
 }
 
 /**
@@ -1916,9 +1915,8 @@ async function propagateSelectedLayer() {
         batch.sam2Error = error?.message || String(error);
         sam2Layers = null;
       }
-      // Whatever the outcome, the reason travels with the batch: the summary at
-      // the end is what the user reads, and a notice shown mid-run is gone.
-      if (sam2Stop) batch.sam2Stop = sam2StopText(sam2Stop);
+      // Whatever the outcome, the reason travels with the batch: the console
+      // line at the end names it, the user only gets the frame to repaint.
       if (sam2Layers && !sam2Layers.size) {
         sam2Layers = null;
         // The engine knows why it produced nothing. Keep the reason and the
@@ -1945,7 +1943,7 @@ async function propagateSelectedLayer() {
     // back: stop with the reason instead. A stop after SAM 2 already covered
     // part of the range still runs the loop: it is what turns those polygons
     // into layers.
-    const skipFlow = Boolean(batch.sam2Error || (batch.sam2Stop && !sam2Layers));
+    const skipFlow = Boolean(batch.sam2Error || (sam2Stop && !sam2Layers));
     if (batch.sam2Error) failure = t("tracking.sam2Failed", { message: batch.sam2Error });
     for (const path of paths) {
       if (skipFlow) break;
@@ -2058,21 +2056,20 @@ async function propagateSelectedLayer() {
     if (!batch.added.length && !batch.stopped.length) state.tracking.history.pop();
     removeSupersededTrackingLayers(staleLayers, batch);
     const stoppedFrames = batch.stopped.map((frame) => frame.frameIndex + 1).join(", ");
+    // The summary is the whole message: one sentence with the count, the frame
+    // the user has to repaint and what to do next. Which guard fired and how
+    // many frames SAM 2 covered stay in the console, where a bug report finds
+    // them without making the notice read like a stack trace.
     const summary = t(
       state.tracking.cancel ? "tracking.cancelled" : batch.stopped.length ? "tracking.renew" : "tracking.done",
       {
         count: batch.added.length,
-        frames: stoppedFrames,
-        frame: batch.stopped.length ? batch.stopped[0].frameIndex + 1 : "",
-        reason: stopReasonText(stopReason),
+        frame: batch.stopped.length ? (resumeFrame || batch.stopped[0]).frameIndex + 1 : "",
       },
     );
-    const sam2Notes = [];
-    if (batch.sam2) sam2Notes.push(t("tracking.sam2Done", { count: batch.sam2 }));
-    if (batch.sam2Stop) sam2Notes.push(batch.sam2Stop);
-    if (batch.sam2Error) sam2Notes.push(t("tracking.sam2Failed", { message: batch.sam2Error }));
-    if (!sam2Notes.length && batch.sam2Info) sam2Notes.push(batch.sam2Info);
-    const sam2Note = sam2Notes.length ? ` ${sam2Notes.join(" ")}` : "";
+    const sam2Note = batch.sam2Error ? ` ${t("tracking.sam2Failed", { message: batch.sam2Error })}`
+      : batch.sam2Info ? ` ${batch.sam2Info}` : "";
+    console.info("[CensorStation] tracking stop:", stopReason || "none", stopReasonText(stopReason), "frames:", stoppedFrames || "-", "sam2:", batch.sam2 || 0);
     const message = failure || `${summary}${sam2Note}`;
     setNotice(message, failure ? "error" : "");
     renderQueue(); renderLayers(); syncControls(); draw(); updateSingleModeUi();

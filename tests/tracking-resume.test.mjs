@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pickResumeFrame } from "../public/modules/resume.js";
+import { setLanguage, t } from "../public/modules/i18n.js";
 
 // Signatures are just labels here: sameScene says whether two frames belong to
 // the same scene, which is what the engine decides with its 32x32 fingerprint.
@@ -40,15 +41,38 @@ test("a missing signature never moves the user somewhere else", () => {
   assert.equal(pick({ index: 2, length: 6, before: "A", here: "FLASH", after: null }), 2);
 });
 
-test("the controller uses the decision and keeps the engine's stop reason", () => {
+test("the controller uses the decision and keeps the stop reason out of the notice", () => {
   const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
   assert.match(appSource, /import \{ pickResumeFrame \} from "\.\/modules\/resume\.js";/);
   assert.match(appSource, /const resume = await trackingResumeFrame\(/);
   assert.match(appSource, /const pick = pickResumeFrame\(\{ index, length: family\.length, before, here, after, sameScene: sam2\.sameScene \}\);/);
-  // The summary explains a stop instead of saying only "returned no layers".
-  assert.match(appSource, /if \(sam2Stop\) batch\.sam2Stop = sam2StopText\(sam2Stop\);/);
-  assert.match(appSource, /if \(batch\.sam2Stop\) sam2Notes\.push\(batch\.sam2Stop\);/);
-  assert.match(appSource, /const skipFlow = Boolean\(batch\.sam2Error \|\| \(batch\.sam2Stop && !sam2Layers\)\);/);
+  // One sentence for the user; the guard that fired only goes to the console.
+  assert.doesNotMatch(appSource, /sam2Notes/);
+  assert.doesNotMatch(appSource, /batch\.sam2Stop/);
+  assert.match(appSource, /const sam2Note = batch\.sam2Error \?/);
+  assert.match(appSource, /console\.info\("\[CensorStation\] tracking stop:"/);
+  assert.match(appSource, /const skipFlow = Boolean\(batch\.sam2Error \|\| \(sam2Stop && !sam2Layers\)\);/);
+  // No user-facing copy may carry a raw reason code again.
+  assert.doesNotMatch(i18nSource, /\{reason\}/);
+  assert.doesNotMatch(i18nSource, /the mask jumped to the whole body|the scene changed \(a flash/);
+});
+
+test("the stop summary is one short sentence in every language", () => {
+  for (const language of ["en", "es", "ja", "zh"]) {
+    setLanguage(language);
+    const text = t("tracking.renew", { count: 50, frame: 52 });
+    assert.doesNotMatch(text, /[{}]/, `${language} left a placeholder: ${text}`);
+    assert.match(text, /50/, `${language} lost the count: ${text}`);
+    assert.match(text, /52/, `${language} lost the frame: ${text}`);
+    assert.ok(text.length < 160, `${language} is too long: ${text}`);
+    // The guard that fired is diagnosis, not copy.
+    assert.doesNotMatch(text, /scene changed|máscara saltó|whole body|cuerpo entero|flash/i, `${language}: ${text}`);
+  }
+  setLanguage("en");
+  assert.equal(t("tracking.renew", { count: 50, frame: 52 }), "Added 50 layers. Tracking stopped at frame 52 — repaint the area there and press start whenever you like.");
+  setLanguage("es");
+  assert.equal(t("tracking.renew", { count: 50, frame: 52 }), "50 capas añadidas. El seguimiento se detuvo en el frame 52; repinta la zona y dale a Iniciar cuando quieras.");
 });
 
 test("the engine exposes the frame fingerprint the decision needs", () => {
