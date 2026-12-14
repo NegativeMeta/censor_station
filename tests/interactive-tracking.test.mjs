@@ -51,3 +51,28 @@ test("Start respects the selected tracking mode", () => {
   assert.match(appSource, /\$\("tracking-interactive-start"\)\?\.addEventListener\("click", \(\) => startTrackingFromMode\(\)\)/);
   assert.match(appSource, /\$\("tracking-mode"\)\?\.addEventListener\("change", syncTrackingControls\)/);
 });
+
+test("fixed position copies the seed instead of asking the tracker", () => {
+  // Nothing is tracked in fixed position, so no frame can come back empty, and
+  // the fixed branch has to be part of the same chain: a separate `if
+  // (sam2Polygon?.length)` after it would overwrite the result with a stop.
+  assert.match(appSource, /if \(method === "fixed"\) \{\s*\/\/ Fixed position: the outline the user drew is copied to every frame\s*\/\/ in the range\. Nothing is tracked, so nothing can be lost here\.\s*result = \{ tracked: true, confidence: 1, layer: structuredClone\(seed\) \};\s*\} else if \(sam2Polygon\?\.length && !maskAgreesWithDetections/);
+  assert.match(appSource, /\} else if \(sam2Polygon\?\.length\) \{\s*\/\/ The range was already propagated/);
+});
+
+test("skip and stop only show for the interactive pass", () => {
+  assert.match(appSource, /const interactiveMode = mode === "interactive";/);
+  assert.match(appSource, /\$\("tracking-skip"\)\.hidden = !interactiveMode;/);
+  assert.match(appSource, /\$\("tracking-interactive-stop"\)\.hidden = !interactiveMode;/);
+  // Hidden on first render too, so they never flash before the mode is read.
+  assert.match(settingsSource, /id="tracking-skip"[^>]*hidden/);
+  assert.match(settingsSource, /id="tracking-interactive-stop"[^>]*hidden/);
+});
+
+test("fixed position hides the mode row, which only switches SAM 2 passes", () => {
+  assert.match(appSource, /const fixedMethod = \$\("tracking-method"\)\?\.value === "fixed";/);
+  assert.match(appSource, /if \(modeRow\) modeRow\.hidden = fixedMethod;/);
+  // Coming from interactive, fixed position sends the pass back to automatic
+  // instead of hiding a row that still says "interactive".
+  assert.match(appSource, /\$\("tracking-method"\)\?\.addEventListener\("change", \(\) => \{[\s\S]*?trackingMode\(\) === "interactive"[\s\S]*?\$\("tracking-mode"\)\.value = "auto";/);
+});

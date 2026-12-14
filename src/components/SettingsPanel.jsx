@@ -119,9 +119,9 @@ export function SettingsPanel() {
         <label className="global-toggle"><input id="tracking-snap" type="checkbox" defaultChecked /><span className="field-label" data-i18n="tracking.snapDetections">Snap to analyzed detections</span></label>
         <div className="tracking-range"><label><span data-i18n="tracking.start">First frame</span><input id="tracking-start" type="number" min="1" defaultValue="1" /></label><label><span data-i18n="tracking.end">Last frame</span><input id="tracking-end" type="number" min="1" defaultValue="1" /></label></div>
         <div className="tracking-mode-row"><label className="field-label" htmlFor="tracking-mode" data-i18n="tracking.mode">Mode</label><select id="tracking-mode" className="select"><option value="auto" data-i18n="tracking.modeAuto">Automatic (SAM 2 / motion)</option><option value="interactive" data-i18n="tracking.modeInteractive">Interactive (paint frame by frame)</option></select></div>
-        <button id="tracking-skip" className="button secondary" disabled data-i18n="tracking.skipFrame">Skip frame</button>
+        <button id="tracking-skip" className="button secondary" disabled hidden data-i18n="tracking.skipFrame">Skip frame</button>
         <button id="tracking-interactive-start" className="button secondary" disabled data-i18n="tracking.interactiveStart">Start</button>
-        <button id="tracking-interactive-stop" className="button ghost-danger" disabled data-i18n="tracking.interactiveStop">Stop interactive</button>
+        <button id="tracking-interactive-stop" className="button ghost-danger" disabled hidden data-i18n="tracking.interactiveStop">Stop interactive</button>
         <button id="tracking-undo" className="button ghost-danger" disabled data-i18n="tracking.undo">Undo propagation</button>
         </Accordion>
 

@@ -1603,6 +1603,12 @@ function syncTrackingControls() {
   const mode = $("tracking-mode")?.value === "interactive" ? "interactive" : "auto";
   const modeLocked = state.tracking.active || state.analysis.active || state.interactiveTracking.active;
   if ($("tracking-mode")) $("tracking-mode").disabled = modeLocked;
+  // Fixed position copies the outline and never asks SAM 2, so the mode choice
+  // (automatic vs interactive) has nothing to switch: the row goes away and the
+  // pass stays automatic.
+  const fixedMethod = $("tracking-method")?.value === "fixed";
+  const modeRow = $("tracking-mode")?.closest(".tracking-mode-row");
+  if (modeRow) modeRow.hidden = fixedMethod;
   $("tracking-undo").disabled = state.tracking.active || !hasRangeLayers || state.interactiveTracking.active;
   const interactiveAvailable = Boolean(item?.image) && !state.tracking.active && !state.analysis.active;
   if ($("tracking-interactive-start")) {
@@ -1612,6 +1618,12 @@ function syncTrackingControls() {
   }
   if ($("tracking-interactive-stop")) $("tracking-interactive-stop").disabled = !state.interactiveTracking.active;
   if ($("tracking-skip")) $("tracking-skip").disabled = !state.interactiveTracking.active;
+  // Skip and Stop belong to the interactive pass. In automatic mode (and in
+  // fixed position, which never stops on its own) they would sit there doing
+  // nothing, so they are not shown at all.
+  const interactiveMode = mode === "interactive";
+  if ($("tracking-skip")) $("tracking-skip").hidden = !interactiveMode;
+  if ($("tracking-interactive-stop")) $("tracking-interactive-stop").hidden = !interactiveMode;
 }
 
 /**
@@ -1955,7 +1967,11 @@ async function propagateSelectedLayer() {
         currentTarget = target;
         const sam2Polygon = sam2Layers?.get(target.frameIndex);
         let result = null;
-        if (sam2Polygon?.length && !maskAgreesWithDetections(sam2Polygon, target, seed.class)) {
+        if (method === "fixed") {
+          // Fixed position: the outline the user drew is copied to every frame
+          // in the range. Nothing is tracked, so nothing can be lost here.
+          result = { tracked: true, confidence: 1, layer: structuredClone(seed) };
+        } else if (sam2Polygon?.length && !maskAgreesWithDetections(sam2Polygon, target, seed.class)) {
           // The mask reached a frame but landed somewhere the detector does not
           // see this object: that frame is not worth painting.
           markTrackingFailed(target, batch.id);
@@ -1964,8 +1980,7 @@ async function propagateSelectedLayer() {
           stopReason = "elsewhere";
           stopped = true;
           break;
-        }
-        if (sam2Polygon?.length) {
+        } else if (sam2Polygon?.length) {
           // The range was already propagated; this frame only becomes a layer.
           result = {
             tracked: true,
@@ -2233,6 +2248,14 @@ function startTrackingFromMode() {
 
 $("tracking-interactive-start")?.addEventListener("click", () => startTrackingFromMode());
 $("tracking-mode")?.addEventListener("change", syncTrackingControls);
+$("tracking-method")?.addEventListener("change", () => {
+  // Fixed position hides the mode row, so it must not stay on "interactive"
+  // behind the user's back: the pass goes back to automatic.
+  if ($("tracking-method").value === "fixed" && trackingMode() === "interactive") {
+    $("tracking-mode").value = "auto";
+  }
+  syncTrackingControls();
+});
 $("tracking-interactive-stop")?.addEventListener("click", () => stopInteractiveTracking());
 $("tracking-skip")?.addEventListener("click", () => skipInteractiveFrame());
 $("tracking-undo")?.addEventListener("click", undoPropagation);
