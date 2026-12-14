@@ -1,48 +1,48 @@
 /**
- * SAM 2.1 tiny in the browser, on ONNX Runtime Web.
+ * SAM 2.1 tiny VIDEO predictor in the browser, on ONNX Runtime Web.
  *
- * The video predictor needs its memory bank, which the ONNX export does not
- * carry, so every frame is segmented on its own and prompted with the box of
- * the previous mask. On the reference clip that tracks at IoU 0.900 against
- * the detector's outline, against 0.916 for the full video predictor.
+ * Export: jax-image-tools/sam21-tiny-video-onnx (fp32, 1024², pinned commit
+ * 3cb090d9d0b4c897281fdcac7765c0f3a888c49f), four graphs: vision_encoder,
+ * mask_decoder, memory_attention, memory_encoder. The memory bank lives in
+ * JS (cond memories + recent tracked memories + object pointers), mirroring
+ * Transformers' _prepare_memory_conditioned_features. Frame 0 of a run
+ * conditions the bank with the seed box (labels 2/3); every later frame is
+ * tracked by memory attention with a single padding point (label -1). No
+ * per-frame box prompt feeds back into the next frame anymore.
  *
- * Two ONNX graphs: the image encoder (once per frame) and the prompt encoder
- * plus mask decoder (cheap enough to run per frame as well).
+ * Public contract is unchanged for the controller:
+ *   propagate(body, shots) -> { polygons, msPerFrame, stoppedAt }
+ *   status() -> { trace, state, device, error, note, stoppedAt, lastFrame }
+ *   diagnose({ image, box, width, height }) -> one conditioning-frame preview
+ *   unload() -> releases every session
  */
 
-const MODEL_ROOT = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/main/onnx/";
-// q4f16 is 33 MB total and needs WebGPU fp16; int8 is the fallback for devices
-// without shader-f16, and still runs on wasm when WebGPU is missing entirely.
-// fp16 is the only precision that returns correct masks on WebGPU: q4f16 comes
-// back with zeroed IoU scores and int8 dies inside DequantizeLinear. int8 stays
-// as the fallback for machines without shader-f16, where it has to run on wasm.
-const VARIANTS = [
-  // shader-f16 is not universal. Without it Dawn still returns an adapter and
-  // ORT still builds the session, then dies compiling the first pipeline.
-  { encoder: "vision_encoder_fp16", decoder: "prompt_encoder_mask_decoder_fp16", providers: ["webgpu"], features: ["shader-f16"] },
-  // No fp32 or q4 graph here on purpose: fp32 is 134 MB and takes the tab
-  // down, and q4 is unverified on this pipeline (q4f16 returned zero scores).
-  { encoder: "vision_encoder_int8", decoder: "prompt_encoder_mask_decoder_int8", providers: ["wasm"] },
-];
-// In order of preference, each one a step down from the previous.
-const CHAIN = VARIANTS.map((item) => item.encoder);
-const SIZE = 1024;
-const MASK_SIZE = 256;
-const MEAN = [0.485, 0.456, 0.406];
-const STD = [0.229, 0.224, 0.225];
+import {
+  SIZE, LOW, TOKENS, HIDDEN, MEM, MEAN, STD,
+  parseParams, roundBf16, fixVisionShape, toSeq, toNchw, withoutMemory,
+  planMemoryBank, assembleSpatial, assemblePointers,
+} from "./sam2VideoMath.js";
+// The params bin is fetched by URL (not imported) so this module stays
+// importable in Node unit tests; Vite copies it to dist/assets verbatim.
+const paramsUrl = `${import.meta.env?.BASE_URL || "/"}assets/sam2-params.bin`;
+
+const MODEL_ROOT = "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/";
+const MASK_SIZE = LOW; // 256: decoder low-res mask the guards measure
+const GRAPHS = ["vision_encoder", "mask_decoder", "memory_attention", "memory_encoder"];
 
 let runtime = null;
 let loading = null;
 const status = {
   // Per-frame numbers of the last run; see propagate().
-  trace: [], state: "idle", device: "", error: "", note: "", stoppedAt: null };
+  trace: [], state: "idle", device: "", error: "", note: "", stoppedAt: null, lastFrame: null };
 
-/**
- * The prompt for the next frame is the previous mask's box, which makes the
- * box and the mask feed each other: every frame the box grows a little and
- * segments a little more. A subject does not grow, so the box may not either.
- */
-export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, scene: 34, confidence: 0.55, overlap: 0.25, drop: 0.92, window: 8 };
+function maskArea(mask) {
+  let count = 0;
+  for (const value of mask) if (value) count += 1;
+  return count;
+}
+
+export const TRACK_LIMITS = { pad: 0.03, side: 1.6, growth: 2.2, shrink: 0.25, seedGrowth: 1.6, slowGrowth: 1.25, slowWindow: 12, scene: 34, confidence: 0.55, overlap: 0.25, drop: 0.92, window: 8, logit: 0.35 };
 
 /**
  * A fixed score floor is machine-dependent: the same clip scores 0.68 on CPU
@@ -135,10 +135,21 @@ export function maskDrifted(area, previousArea) {
   return area > previousArea * TRACK_LIMITS.growth || area < previousArea * TRACK_LIMITS.shrink;
 }
 
-function maskArea(mask) {
-  let count = 0;
-  for (const value of mask) if (value) count += 1;
-  return count;
+/** Cumulative growth against the original user seed, across all chunks. */
+export function seedGrowthExceeded(area, seedArea) {
+  if (!seedArea) return false;
+  return area > seedArea * TRACK_LIMITS.seedGrowth;
+}
+
+/**
+ * Slow inflation guard: compare the current area with the oldest area still in
+ * the rolling window. A few percent per frame is invisible frame-to-frame, but
+ * over a dozen frames it is the runaway growth users actually see.
+ */
+export function slowGrowthExceeded(area, recentAreas = []) {
+  const baseline = recentAreas[0];
+  if (!baseline || recentAreas.length < TRACK_LIMITS.slowWindow) return false;
+  return area > baseline * TRACK_LIMITS.slowGrowth;
 }
 
 /** The features this browser can actually give a device, or null without WebGPU. */
@@ -152,70 +163,6 @@ async function gpuFeatures() {
   }
 }
 
-async function fetchBytes(url) {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`No se pudo descargar ${url} (${response.status}).`);
-      return new Uint8Array(await response.arrayBuffer());
-    } catch (error) {
-      lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
-    }
-  }
-  throw new Error(`No se pudo descargar ${url}: ${lastError?.message || lastError}`);
-}
-
-async function createSession(ort, base, providers) {
-  const model = await fetchBytes(`${MODEL_ROOT}${base}.onnx`);
-  // The weights live in a sibling file, so ORT Web has to be handed them.
-  const data = await fetchBytes(`${MODEL_ROOT}${base}.onnx_data`);
-  return ort.InferenceSession.create(model, {
-    executionProviders: providers,
-    graphOptimizationLevel: "all",
-    externalData: [{ path: `${base}.onnx_data`, data }],
-  });
-}
-
-async function load(force = "") {
-  // endsWith so "fp16" selects vision_encoder_fp16 without also matching the
-  // plain fp32 graph, which starts with the same prefix.
-  if (runtime && (!force || runtime.variant === force || runtime.variant.endsWith(force))) return runtime;
-  if (loading) return loading;
-  loading = (async () => {
-    status.state = "loading";
-    status.error = "";
-    const ort = await import("onnxruntime-web/webgpu");
-    let lastError = null;
-    // Only a variant name narrows the list; anything else would match nothing
-    // and fail with an empty error.
-    const hint = typeof force === "string" ? force : "";
-    let candidates = hint ? VARIANTS.filter((item) => item.encoder === hint || item.encoder.endsWith(hint)) : VARIANTS;
-    if (!hint) {
-      const features = await gpuFeatures();
-      candidates = candidates.filter((item) => !item.features || (features && item.features.every((name) => features.has(name))));
-      // Every GPU graph ruled out: the wasm one is the last resort.
-      if (!candidates.length) candidates = [VARIANTS[VARIANTS.length - 1]];
-    }
-    for (const variant of candidates) {
-      try {
-        const encoder = await createSession(ort, variant.encoder, variant.providers);
-        const decoder = await createSession(ort, variant.decoder, variant.providers);
-        runtime = { ort, encoder, decoder, variant: variant.encoder };
-        status.state = "ready";
-        status.device = variant.providers[0];
-        return runtime;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    status.state = "failed";
-    status.error = lastError?.message || String(lastError);
-    throw lastError;
-  })().finally(() => { loading = null; });
-  return loading;
-}
 
 /** Raw RGBA of a tiny copy, cheap enough to do on every frame. */
 function framePixels(image, width, height) {
@@ -277,19 +224,6 @@ export function largestBlob(mask, width, height) {
   const kept = new Uint8Array(mask.length);
   for (const at of best) kept[at] = 1;
   return kept;
-}
-
-function bestMask(logits, scores, count) {
-  let best = 0;
-  for (let index = 1; index < count; index += 1) {
-    if (scores[index] > scores[best]) best = index;
-  }
-  const offset = best * MASK_SIZE * MASK_SIZE;
-  const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
-  for (let index = 0; index < mask.length; index += 1) {
-    mask[index] = logits[offset + index] > 0 ? 1 : 0;
-  }
-  return largestBlob(mask, MASK_SIZE, MASK_SIZE);
 }
 
 /** Moore-neighbour tracing of the largest blob, in mask pixels. */
@@ -361,7 +295,8 @@ function simplify(points, tolerance) {
 }
 
 function maskToPolygon(mask, width, height) {
-  // Upscale through a canvas so the outline is smooth instead of 8-px blocks.
+  // Upscale without smoothing: a smoothed edge crosses the threshold one pixel
+  // outside the mask and, fed back as the next prompt, inflates it every frame.
   const small = document.createElement("canvas");
   small.width = MASK_SIZE;
   small.height = MASK_SIZE;
@@ -379,35 +314,28 @@ function maskToPolygon(mask, width, height) {
   large.width = SIZE;
   large.height = SIZE;
   const largeContext = large.getContext("2d", { willReadFrequently: true });
-  largeContext.imageSmoothingEnabled = true;
+  largeContext.imageSmoothingEnabled = false;
   largeContext.drawImage(small, 0, 0, SIZE, SIZE);
   const { data } = largeContext.getImageData(0, 0, SIZE, SIZE);
   const smooth = new Uint8Array(SIZE * SIZE);
   for (let index = 0; index < smooth.length; index += 1) smooth[index] = data[index * 4] > 127 ? 1 : 0;
 
-  const contour = traceContour(smooth, SIZE, SIZE);
+  // Trace the inside of the boundary: the contour follower walks foreground
+  // pixel centers, which sit half a pixel outside the true edge. Eroding by
+  // one pixel before tracing pulls the polygon back onto the object.
+  const inner = new Uint8Array(SIZE * SIZE);
+  for (let y = 1; y < SIZE - 1; y += 1) {
+    for (let x = 1; x < SIZE - 1; x += 1) {
+      const at = y * SIZE + x;
+      if (smooth[at] && smooth[at - 1] && smooth[at + 1] && smooth[at - SIZE] && smooth[at + SIZE]) inner[at] = 1;
+    }
+  }
+  const contour = traceContour(inner, SIZE, SIZE);
   if (contour.length < 3) return [];
   const scaleX = width / SIZE;
   const scaleY = height / SIZE;
   const simplified = simplify(contour, 1.5);
   return simplified.map(([x, y]) => [x * scaleX, y * scaleY]);
-}
-
-function boundsOf(mask) {
-  let minX = MASK_SIZE;
-  let minY = MASK_SIZE;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < MASK_SIZE; y += 1) {
-    for (let x = 0; x < MASK_SIZE; x += 1) {
-      if (!mask[y * MASK_SIZE + x]) continue;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  }
-  return maxX < 0 ? null : { minX, minY, maxX, maxY };
 }
 
 async function loadImage(source) {
@@ -437,153 +365,424 @@ function seedBoxFrom(polygon, width, height) {
   return [minX * scaleX, minY * scaleY, maxX * scaleX, maxY * scaleY];
 }
 
-/**
- * Same contract as POST /api/sam2/track, resolved locally.
- * @returns {{polygons: Object<string, number[][]>, msPerFrame: number}}
- */
-async function runFrame(runtime, image, box, width, height) {
-  const { ort, encoder, decoder } = runtime;
-  const pixels = pixelsFor(image);
-  const embeddings = await encoder.run({ pixel_values: new ort.Tensor("float32", pixels, [1, 3, SIZE, SIZE]) });
-  const outputs = await decoder.run({
-    input_points: new ort.Tensor("float32", new Float32Array(0), [1, 1, 0, 2]),
-    input_labels: new ort.Tensor("int64", new BigInt64Array(0), [1, 1, 0]),
-    input_boxes: new ort.Tensor("float32", Float32Array.from(box), [1, 1, 4]),
-    "image_embeddings.0": embeddings["image_embeddings.0"],
-    "image_embeddings.1": embeddings["image_embeddings.1"],
-    "image_embeddings.2": embeddings["image_embeddings.2"],
-  });
-  const scores = outputs.iou_scores.data;
-  const mask = bestMask(outputs.pred_masks.data, scores, scores.length);
-  return { mask, scores: Array.from(scores), polygon: maskToPolygon(mask, width, height) };
-}
 
-/**
- * One frame, dropping WebGPU for wasm once if the GPU cannot execute it.
- * A session can be created on WebGPU and still fail when Dawn compiles the
- * first compute pipeline, which is the failure a missing shader-f16 produces.
- */
-async function runOne(image, box, width, height) {
-  let active = await load();
-  for (let step = 0; step < CHAIN.length; step += 1) {
+async function fetchBytes(url) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      return await runFrame(active, image, box, width, height);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`No se pudo descargar ${url} (${response.status}).`);
+      return await response.arrayBuffer();
     } catch (error) {
-      const at = CHAIN.indexOf(active.variant);
-      const next = at >= 0 ? CHAIN[at + 1] : "";
-      // Nothing left to try: the caller decides what to tell the user.
-      if (!next) throw error;
-      status.note = "wasm";
-      runtime = null;
-      active = await load(next);
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
     }
   }
-  throw new Error("SAM 2 no pudo ejecutarse en ningún backend.");
+  throw new Error(`No se pudo descargar ${url}: ${lastError?.message || lastError}`);
 }
 
+// ORT Web refuses two WebGPU sessions being created concurrently, so the
+// four graphs open one at a time (the reference loop does the same).
+async function createSession(ort, name, providers) {
+  const model = await fetchBytes(`${MODEL_ROOT}${name}.onnx`);
+  if (name === "vision_encoder") fixVisionShape(model);
+  return ort.InferenceSession.create(model, {
+    executionProviders: providers,
+    graphOptimizationLevel: "all",
+  });
+}
+
+let forceWasm = false;
+
+async function load() {
+  if (runtime) return runtime;
+  if (loading) return loading;
+  loading = (async () => {
+    status.state = "loading";
+    status.error = "";
+    const ort = await import("onnxruntime-web/webgpu");
+    const providers = (!forceWasm && (await gpuFeatures())) ? ["webgpu"] : ["wasm"];
+    try {
+      const sessions = {};
+      for (const name of GRAPHS) {
+        sessions[name] = await createSession(ort, name, providers);
+      }
+      const params = parseParams(await fetchBytes(paramsUrl));
+      runtime = {
+        ort, params, providers, variant: "sam2.1-video-fp32",
+        vision: sessions.vision_encoder,
+        decoder: sessions.mask_decoder,
+        attention: sessions.memory_attention,
+        memEncoder: sessions.memory_encoder,
+      };
+      status.state = "ready";
+      status.device = providers[0];
+      document.documentElement.dataset.sam2 = JSON.stringify({ available: true, device: providers[0] });
+      return runtime;
+    } catch (error) {
+      status.state = "failed";
+      status.error = error?.message || String(error);
+      throw error;
+    }
+  })().finally(() => { loading = null; });
+  return loading;
+}
+
+function bestLowMask(logits, scores) {
+  // The jax decoder returns ONE mask (shape [1,1,256,256]) but three IoU
+  // scores, so the best-score index can point past the single mask buffer.
+  // Clamp to the masks actually present: with 3 scores and 1 mask, always 0.
+  const available = Math.max(1, Math.floor(logits.length / (MASK_SIZE * MASK_SIZE)));
+  let best = 0;
+  for (let index = 1; index < Math.min(scores.length, available); index += 1) {
+    if (scores[index] > scores[best]) best = index;
+  }
+  const clamped = Math.min(best, available - 1);
+  const offset = clamped * MASK_SIZE * MASK_SIZE;
+  const mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
+  for (let index = 0; index < mask.length; index += 1) {
+    mask[index] = logits[offset + index] > TRACK_LIMITS.logit ? 1 : 0;
+  }
+  return largestBlob(mask, MASK_SIZE, MASK_SIZE);
+}
+
+async function seedBoxFromMask(seedMask, width, height) {
+  if (!seedMask) return null;
+  const maskImg = await loadImage(seedMask);
+  const canvas = imageCanvas(maskImg, width, height);
+  const { data } = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, width, height);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  // Hand-painted seeds are usually several brush dabs. Their overall bbox can
+  // cover the whole frame, and a box that big makes SAM 2 segment everything:
+  // measured ~90% of the frame as "object". When the paint is sparse inside
+  // its own bbox, anchor on the largest connected blob instead.
+  const painted = new Uint8Array(width * height);
+  let paintedCount = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] < 128) continue;
+      painted[y * width + x] = 1;
+      paintedCount += 1;
+    }
+  }
+  const boxW = maxX - minX + 1;
+  const boxH = maxY - minY + 1;
+  const sparse = paintedCount < boxW * boxH * 0.35;
+  const huge = boxW > width * 0.55 || boxH > height * 0.55;
+  let anchor = [minX, minY, maxX, maxY];
+  if (sparse && huge) {
+    const blob = largestBlob(painted, width, height);
+    let bx1 = width, by1 = height, bx2 = -1, by2 = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (!blob[y * width + x]) continue;
+        if (x < bx1) bx1 = x;
+        if (x > bx2) bx2 = x;
+        if (y < by1) by1 = y;
+        if (y > by2) by2 = y;
+      }
+    }
+    if (bx2 >= 0) {
+      // 20% slack so the box holds the whole dab plus its edges.
+      const padX = (bx2 - bx1 + 1) * 0.2;
+      const padY = (by2 - by1 + 1) * 0.2;
+      anchor = [
+        Math.max(0, bx1 - padX), Math.max(0, by1 - padY),
+        Math.min(width - 1, bx2 + padX), Math.min(height - 1, by2 + padY),
+      ];
+    }
+  }
+  return [anchor[0] * SIZE / width, anchor[1] * SIZE / height, anchor[2] * SIZE / width, anchor[3] * SIZE / height];
+}
+
+function freshGuard() {
+  return {
+    mask: null, area: null, signature: null,
+    scores: [], recentAreas: [],
+    seedSize: null, seedArea: null,
+    cond: new Map(), nonCond: new Map(), memPos: null, visionPos: null,
+    lastFrameIndex: null, numFrames: 0,
+  };
+}
+
+// Survives between chunks of the same run; see propagate().
+let guard = freshGuard();
+
+/**
+ * CPU copy of a tensor. On the WebGPU backend `tensor.data` throws for
+ * GPU-resident tensors, so every read goes through getData() when present.
+ * This was the silent first-chunk killer: empty feats/masks, zero layers.
+ */
+async function tensorData(tensor) {
+  if (!tensor) return new Float32Array(0);
+  if (typeof tensor.getData === "function") {
+    const out = await tensor.getData();
+    return out instanceof Float32Array ? out : Float32Array.from(out);
+  }
+  const d = tensor.data;
+  return d instanceof Float32Array ? d : Float32Array.from(d);
+}
+
+/** Dispose every tensor a session run handed back (WebGPU buffers included). */
+function disposeAll(outputs) {
+  if (!outputs) return;
+  for (const key of Object.keys(outputs)) {
+    try { outputs[key]?.dispose?.(); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * Encodes one frame and stores its memory. Conditioning frames decode with
+ * the seed box; tracked frames decode with memory-conditioned features.
+ * Returns the low-res mask the guards judge.
+ */
+async function runFrame(rt, image, frameIndex, { box, reverse = false } = {}) {
+  const { ort, vision, decoder, memEncoder, params } = rt;
+  const px = new ort.Tensor("float32", pixelsFor(image), [1, 3, SIZE, SIZE]);
+  const vis = await vision.run({ pixel_values: px });
+  px.dispose();
+
+  const feats2 = await tensorData(vis.feats2);
+  if (!guard.visionPos) guard.visionPos = toSeq(await tensorData(vis.pos2), HIDDEN);
+
+  let pix;
+  let points;
+  let labels;
+  if (box) {
+    pix = new ort.Tensor("float32", withoutMemory(feats2, params), [1, HIDDEN, 64, 64]);
+    points = new ort.Tensor("float32", Float32Array.from(box), [1, 1, 2, 2]);
+    labels = new ort.Tensor("int32", new Int32Array([2, 3]), [1, 1, 2]);
+  } else {
+    pix = new ort.Tensor("float32", await conditionedFeatures(rt, frameIndex, feats2, reverse), [1, HIDDEN, 64, 64]);
+    points = new ort.Tensor("float32", new Float32Array([0, 0]), [1, 1, 1, 2]);
+    labels = new ort.Tensor("int32", new Int32Array([-1]), [1, 1, 1]);
+  }
+
+  const dec = await decoder.run({
+    feats0: vis.feats0,
+    feats1: vis.feats1,
+    feats2: pix,
+    input_points: points,
+    input_labels: labels,
+  });
+  pix.dispose();
+  points.dispose();
+  labels.dispose();
+
+  const scores = Array.from(await tensorData(dec.iou_scores));
+  const mask = bestLowMask(await tensorData(dec.pred_masks), scores);
+  const objectScore = (await tensorData(dec.object_score_logits))[0];
+  const pointerData = Float32Array.from(await tensorData(dec.object_pointer));
+
+  const mem = await memEncoder.run({
+    vision_features: vis.feats2,
+    pred_masks_high_res: dec.high_res_masks,
+    object_score_logits: new ort.Tensor("float32", new Float32Array([objectScore]), [1, 1]),
+    is_mask_from_pts: new ort.Tensor("bool", new Uint8Array([box ? 1 : 0]), [1]),
+  });
+  const entry = {
+    feat: roundBf16(Float32Array.from(await tensorData(mem.memory_tokens))),
+    pointer: pointerData,
+  };
+  if (!guard.memPos) guard.memPos = Float32Array.from(await tensorData(mem.memory_pos_enc));
+  disposeAll(vis);
+  disposeAll(dec);
+  disposeAll(mem);
+
+  const store = box ? guard.cond : guard.nonCond;
+  store.set(frameIndex, entry);
+  pruneBank(frameIndex, reverse);
+  return { mask, scores, confident: Math.max(...scores, 0), objectScore };
+}
+
+/** Memory-conditioned feats2 for a tracked frame (memory_attention graph). */
+async function conditionedFeatures(rt, frameIndex, feats2, reverse) {
+  const memories = new Map([...guard.cond, ...guard.nonCond]);
+  const plan = planMemoryBank(frameIndex, {
+    condFrames: [...guard.cond.keys()],
+    nonCondHas: (t) => guard.nonCond.has(t),
+    numFrames: Math.max(guard.numFrames, frameIndex + 1),
+    reverse,
+  });
+  if (!plan.blocks.length) throw new Error("SAM 2.1: banco de memoria vacío.");
+  const { spatial, spatialPos } = assembleSpatial(plan, memories, guard.memPos, rt.params.tpos);
+  const { pointer, pointerPos, tokens } = assemblePointers(plan, memories, rt.params, plan.maxPtrs);
+  const feeds = {
+    current_vision_features: new rt.ort.Tensor("float32", toSeq(feats2, HIDDEN), [TOKENS, 1, HIDDEN]),
+    current_vision_position_embeddings: new rt.ort.Tensor("float32", guard.visionPos, [TOKENS, 1, HIDDEN]),
+    spatial_memory: new rt.ort.Tensor("float32", spatial, [plan.blocks.length * TOKENS, 1, MEM]),
+    spatial_memory_position_embeddings: new rt.ort.Tensor("float32", spatialPos, [plan.blocks.length * TOKENS, 1, MEM]),
+    pointer_memory: new rt.ort.Tensor("float32", pointer, [tokens, 1, MEM]),
+    pointer_memory_position_embeddings: new rt.ort.Tensor("float32", pointerPos, [tokens, 1, MEM]),
+  };
+  const res = await rt.attention.run(feeds);
+  const out = await tensorData(res.conditioned_features);
+  disposeAll(feeds);
+  disposeAll(res);
+  return toNchw(out, HIDDEN);
+}
+
+/** Keeps only memories that can still be used (latest frames or near a cond). */
+function pruneBank(idx, reverse) {
+  // Keep what planMemoryBank can still select: the latest 16 tracked frames
+  // in the run direction, plus anything near a conditioning frame (the
+  // propagation may walk back toward it in the other direction).
+  for (const t of [...guard.nonCond.keys()]) {
+    const dist = reverse ? t - idx : idx - t;
+    const recent = dist >= 0 && dist < 16;
+    const nearCond = [...guard.cond.keys()].some((c) => Math.abs(t - c) < 16);
+    if (!recent && !nearCond) guard.nonCond.delete(t);
+  }
+}
+
+/**
+ * One chunk, same contract as before. The first slot of the chunk is the
+ * conditioning frame on a fresh run (`seedMask`) or on later chunks
+ * (`seedPolygon`): re-decoding it with its box refreshes the pointer, then
+ * tracked frames follow by memory. The bank persists across chunks.
+ */
 async function propagate(body, shots) {
-  await load();
+  const rt = await load();
   const width = Number(body.width) || SIZE;
   const height = Number(body.height) || SIZE;
   const frames = body.frames || [];
   const indices = body.frameIndices || frames.map((_, index) => index);
-
-  let box = seedBoxFrom(body.seedPolygon, width, height);
-  if (!box && body.seedMask) {
-    const mask = await loadImage(body.seedMask);
-    const canvas = imageCanvas(mask, width, height);
-    const { data } = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, width, height);
-    let minX = width, minY = height, maxX = -1, maxY = -1;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        if (data[(y * width + x) * 4 + 3] < 128) continue;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-    if (maxX >= 0) box = [minX * SIZE / width, minY * SIZE / height, maxX * SIZE / width, maxY * SIZE / height];
-  }
-  if (!box) throw new Error("SAM 2 en el navegador necesita una máscara semilla.");
-
-  const polygons = {};
   const started = performance.now();
-  // The seed box is the only fixed reference: everything is measured against it.
-  const seedWidth = ((box[2] - box[0]) * MASK_SIZE) / SIZE;
-  const seedHeight = ((box[3] - box[1]) * MASK_SIZE) / SIZE;
-  // The app sends the range in chunks, so the guards have to remember the last
-  // frame of the previous chunk: resetting here let a drift cross a boundary
-  // unseen and the run carried on to the end of the clip.
-  if (body.seedMask) {
-    guard = { mask: null, area: null, signature: null, scores: [] };
+  const polygons = {};
+
+  const freshRun = Boolean(body.seedMask) || Boolean(body.seedPolygon);
+  if (freshRun) {
+    guard = freshGuard();
     status.trace = [];
   }
+  status.stoppedAt = null;
+  guard.numFrames = Math.max(guard.numFrames, ...indices.map((i) => i + 1), 1);
+
+  const box = seedBoxFrom(body.seedPolygon, width, height)
+    || (await seedBoxFromMask(body.seedMask, width, height));
+  if (!box) throw new Error("SAM 2 en el navegador necesita una máscara semilla.");
+
+  if (!guard.seedSize) {
+    guard.seedSize = {
+      width: ((box[2] - box[0]) * MASK_SIZE) / SIZE,
+      height: ((box[3] - box[1]) * MASK_SIZE) / SIZE,
+    };
+  }
+  let seedArea = guard.seedArea;
+  const recentAreas = guard.recentAreas;
+  const recentScores = guard.scores;
   let previousArea = guard.area;
   let previousMask = guard.mask;
   let previousSignature = guard.signature;
-  // The score baseline has to cross chunk boundaries like the masks do: the
-  // frame where the run breaks is usually the second or third of its chunk.
-  const recentScores = guard.scores || [];
-  status.stoppedAt = null;
+  const reverse = indices.length > 1 && indices[1] < indices[0];
+  // The conditioning mask is a coarse anchor: comparing the first tracked
+  // frame against it reports "growth" or "shrink" that never happened.
+  let trackedFrames = 0;
+
   for (let index = 0; index < frames.length; index += 1) {
     const image = await loadImage(shots?.[index]?.image || frames[index]);
-    // A flash or a cut changes the pixels themselves: noticing that first
-    // means SAM is never asked to segment a scene it cannot know.
     const signature = frameSignature(framePixels(image, width, height));
     if (sceneChanged(signatureGap(previousSignature, signature))) {
       status.stoppedAt = { frame: indices[index], reason: "scene" };
+      guard.signature = signature;
       break;
     }
     previousSignature = signature;
-    const { mask, scores, polygon } = await runOne(image, box, width, height);
+
+    // Conditioning happens once per run (the user's seed frame). Later
+    // chunks start on a carry frame that is already in the bank, so it is
+    // tracked by memory like every other frame — re-boxing it here used to
+    // overwrite the conditioning memory and lose the outline at boundaries.
+    const isCond = freshRun && index === 0;
+    let result;
+    try {
+      result = await runFrame(rt, image, indices[index], isCond ? { box, reverse } : { reverse });
+    } catch (error) {
+      if (runtime?.providers?.[0] !== "webgpu") throw error;
+      status.note = "wasm";
+      forceWasm = true;
+      runtime = null;
+      const wasmRt = await load();
+      result = await runFrame(wasmRt, image, indices[index], isCond ? { box, reverse } : { reverse });
+    }
+    const { mask, scores, confident } = result;
+    const polygon = maskToPolygon(mask, width, height);
     if (index === 0) {
       let positives = 0;
       for (const value of mask) if (value) positives += 1;
       status.lastFrame = { scores, positives, points: polygon.length, size: [width, height], box };
     }
-    const confidence = scores.reduce((best, value) => (value > best ? value : best), 0);
     const area = maskArea(mask);
     const overlap = maskOverlap(previousMask, mask);
-    // One line per frame: enough to tell afterwards which check should have
-    // fired, without a debugger attached to the user's machine.
-    status.trace.push({ frame: indices[index], score: Number(confidence.toFixed(3)), area, overlap: Number(overlap.toFixed(3)) });
+    status.trace.push({ frame: indices[index], score: Number(confident.toFixed(3)), area, overlap: Number(overlap.toFixed(3)) });
     if (status.trace.length > 400) status.trace.shift();
     const baseline = recentScores.length
       ? recentScores.reduce((sum, value) => sum + value, 0) / recentScores.length
       : 0;
-    if (recentScores.length >= 4 && (scoreCollapsed(confidence, baseline) || confidence < TRACK_LIMITS.confidence)) {
-      status.stoppedAt = { frame: indices[index], reason: "score" };
-      break;
+    // The conditioning frame's confidence is measured against the seed box,
+    // not against tracking: with a thin hand-painted seed it reads ~0 even
+    // though the mask is fine, and poisoning the window with it made the
+    // first real tracked frames trip the floor on a repainted second run.
+    // Conditioning never enters the score window, and the first tracked
+    // frame of a chunk is exempt from the absolute floor (collapse vs the
+    // tracked baseline still applies once the window has real samples).
+    const isFirstTracked = !isCond && !guard.area;
+    if (!isCond && recentScores.length >= 4) {
+      const collapsed = scoreCollapsed(confident, baseline);
+      const belowFloor = !isFirstTracked && confident < TRACK_LIMITS.confidence;
+      if (collapsed || belowFloor) {
+        status.stoppedAt = { frame: indices[index], reason: "score" };
+        guard.signature = signature;
+        break;
+      }
     }
-    recentScores.push(confidence);
+    if (!isCond) {
+      recentScores.push(confident);
+      if (recentScores.length > TRACK_LIMITS.window) recentScores.shift();
+    }
     if (recentScores.length > TRACK_LIMITS.window) recentScores.shift();
-    guard.scores = recentScores;
-    // A jump this large is the mask leaving the subject, and dragging it on
-    // would paint the whole body. Stop and say where.
-    if (maskDrifted(area, previousArea)) {
+    // The area baseline comes from tracked frames only: conditioning is a
+    // coarse anchor and can legitimately cover far more than the subject.
+    if (!seedArea && area && !isCond) {
+      seedArea = area;
+      guard.seedArea = seedArea;
+    }
+    const firstTracked = !isCond && trackedFrames === 0;
+    const drifted = firstTracked ? false : maskDrifted(area, previousArea);
+    if (!isCond && (drifted || seedGrowthExceeded(area, seedArea) || slowGrowthExceeded(area, recentAreas))) {
       status.stoppedAt = { frame: indices[index], reason: "mask" };
+      guard.signature = signature;
       break;
     }
-    // Same area, same confidence, different place: the mask moved to another
-    // part of the frame, which is the drift the other two checks miss.
     if (overlap < TRACK_LIMITS.overlap) {
       status.stoppedAt = { frame: indices[index], reason: "mask" };
+      guard.signature = signature;
       break;
     }
+
     if (polygon.length >= 3) polygons[String(indices[index])] = polygon;
-    const bounds = boundsOf(mask);
-    if (bounds) {
-      // boundsOf works on the 256² mask and the prompt box lives in the 1024²
-      // frame: without the scale the next box is a quarter of the subject.
-      const next = promptBox(bounds, seedWidth, seedHeight);
-      const step = SIZE / MASK_SIZE;
-      box = [next.minX * step, next.minY * step, next.maxX * step, next.maxY * step];
-    }
+    guard.lastFrameIndex = indices[index];
     previousArea = area;
     previousMask = mask;
-    guard = { mask, area, signature, scores: recentScores };
+    recentAreas.push(area);
+    if (recentAreas.length > TRACK_LIMITS.slowWindow) recentAreas.shift();
+    guard.area = area;
+    guard.mask = mask;
+    guard.signature = signature;
+    guard.scores = recentScores;
+    if (!isCond) trackedFrames += 1;
   }
+
   return {
     polygons,
     msPerFrame: Math.round((performance.now() - started) / Math.max(1, frames.length)),
@@ -591,20 +790,26 @@ async function propagate(body, shots) {
   };
 }
 
-// Survives between chunks of the same run; see propagate().
-let guard = { mask: null, area: null, signature: null, scores: [] };
-
 export function createSam2Web() {
   return {
     get available() { return true; },
     status: () => ({ ...status }),
     load,
-    /** Free the GPU/CPU sessions; the next load() rebuilds them. */
+    /**
+     * Coarse 32x32 grey fingerprint of a frame. The controller uses it to tell
+     * a one-frame flash (both neighbours still show the same scene) from a cut,
+     * so a run that stopped on the flash restarts on a frame it can follow.
+     */
+    signature: (image) => frameSignature(framePixels(image, 32, 32)),
+    sameScene: (a, b) => !sceneChanged(signatureGap(a, b)),
+    /** Free every session and the bank; the next load() rebuilds them. */
     async unload() {
       const active = runtime;
       runtime = null;
-      try { await active?.encoder?.release?.(); } catch { /* already released */ }
-      try { await active?.decoder?.release?.(); } catch { /* already released */ }
+      guard = freshGuard();
+      for (const key of ["vision", "decoder", "attention", "memEncoder"]) {
+        try { await active?.[key]?.release?.(); } catch { /* already released */ }
+      }
       status.state = "idle";
       status.device = "";
       status.error = "";
@@ -613,13 +818,19 @@ export function createSam2Web() {
       document.documentElement.dataset.sam2 = JSON.stringify({ available: false, device: "" });
     },
     propagate,
-    /** One frame, with the numbers that explain an empty mask. */
-    async diagnose({ image, box, width = SIZE, height = SIZE, variant = "" }) {
-      await load(variant);
-      const { mask, scores, polygon } = await runOne(image, box, width, height);
-      let positives = 0;
-      for (const value of mask) if (value) positives += 1;
-      return { variant: runtime?.variant || "", device: status.device, scores, positives, polygonPoints: polygon.length, size: [width, height] };
+    /** One conditioning frame, with the numbers that explain an empty mask. */
+    async diagnose({ image, box, width = SIZE, height = SIZE }) {
+      const rt = await load();
+      const saved = guard;
+      guard = freshGuard();
+      try {
+        const { mask, scores } = await runFrame(rt, image, 0, { box });
+        let positives = 0;
+        for (const value of mask) if (value) positives += 1;
+        return { variant: rt.variant || "", device: status.device, scores, positives, polygonPoints: maskToPolygon(mask, width, height).length, size: [width, height] };
+      } finally {
+        guard = saved;
+      }
     },
   };
 }

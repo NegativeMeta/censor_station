@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRACK_LIMITS, promptBox, maskDrifted, largestBlob, maskOverlap, frameSignature, signatureGap, sceneChanged } from "../src/sam2Web.js";
+import { readFileSync } from "node:fs";
+import { TRACK_LIMITS, promptBox, maskDrifted, seedGrowthExceeded, slowGrowthExceeded, largestBlob, maskOverlap, frameSignature, signatureGap, sceneChanged } from "../src/sam2Web.js";
 
 test("the prompt box never grows past the seed", () => {
   // A mask that swallowed the whole frame must not ask for a bigger subject.
@@ -114,4 +115,103 @@ test("the confidence drop is measured against the run, not against a constant", 
   assert.equal(scoreCollapsed(0.769, baseline), true);
   // No history yet: nothing to compare with.
   assert.equal(scoreCollapsed(0.5, 0), false);
+});
+
+test("cumulative growth against the original seed is stopped", () => {
+  assert.equal(seedGrowthExceeded(1500, 1000), false);
+  assert.equal(seedGrowthExceeded(1700, 1000), true);
+  // Nothing to compare on the first frame / after a reset.
+  assert.equal(seedGrowthExceeded(5000, null), false);
+});
+
+test("slow monotonic inflation is caught even when each step is tiny", () => {
+  const recentAreas = Array.from({ length: TRACK_LIMITS.slowWindow }, (_, index) => 1000 * (1.02 ** index));
+  const next = recentAreas.at(-1) * 1.02;
+  // No single step trips the abrupt guard...
+  assert.equal(maskDrifted(next, recentAreas.at(-1)), false);
+  // ...but the rolling comparison sees the runaway trend.
+  assert.equal(slowGrowthExceeded(next, recentAreas), true);
+  assert.equal(slowGrowthExceeded(1100, recentAreas), false);
+  // Short history cannot judge yet.
+  assert.equal(slowGrowthExceeded(5000, [1000, 1100]), false);
+});
+
+test("the first tracked frame never compares its area against the conditioning mask", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /let trackedFrames = 0;/);
+  assert.match(sam2Source, /const firstTracked = !isCond && trackedFrames === 0;/);
+  assert.match(sam2Source, /const drifted = firstTracked \? false : maskDrifted\(area, previousArea\);/);
+  assert.match(sam2Source, /if \(!isCond\) trackedFrames \+= 1;/);
+});
+
+test("brush seeds anchor on the largest blob and conditioning never sets the area baseline", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  // Scattered dabs must not produce a full-frame box.
+  assert.match(sam2Source, /const sparse = paintedCount < boxW \* boxH \* 0\.35;/);
+  assert.match(sam2Source, /const huge = boxW > width \* 0\.55 \|\| boxH > height \* 0\.55;/);
+  assert.match(sam2Source, /if \(sparse && huge\) \{/);
+  // Area baseline and drift are tracked-frame only.
+  assert.match(sam2Source, /if \(!seedArea && area && !isCond\) \{/);
+  assert.match(sam2Source, /if \(!isCond && \(drifted \|\| seedGrowthExceeded\(area, seedArea\)/);
+});
+
+test("conditioning score never poisons the tracked window (repaint second run)", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /const isFirstTracked = !isCond && !guard\.area;/);
+  assert.match(sam2Source, /if \(!isCond && recentScores\.length >= 4\)/);
+  assert.match(sam2Source, /const belowFloor = !isFirstTracked && confident < TRACK_LIMITS\.confidence;/);
+  assert.match(sam2Source, /if \(!isCond\) \{\s*recentScores\.push\(confident\);/);
+});
+
+test("a second run also resets when it arrives with seedPolygon only", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /const freshRun = Boolean\(body\.seedMask\) \|\| Boolean\(body\.seedPolygon\);/);
+  assert.match(sam2Source, /const isCond = freshRun && index === 0;/);
+});
+
+test("edge tightening: logit threshold and inner contour are pinned", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /logit: 0\.35/);
+  assert.match(sam2Source, /logits\[offset \+ index\] > TRACK_LIMITS\.logit/);
+  assert.match(sam2Source, /const inner = new Uint8Array\(SIZE \* SIZE\);/);
+  assert.match(sam2Source, /traceContour\(inner, SIZE, SIZE\)/);
+});
+
+test("bestLowMask clamps the score index to the masks actually returned", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /Math\.floor\(logits\.length \/ \(MASK_SIZE \* MASK_SIZE\)\)/);
+  assert.match(sam2Source, /Math\.min\(scores\.length, available\)/);
+  assert.match(sam2Source, /const clamped = Math\.min\(best, available - 1\);/);
+});
+
+test("tensor reads go through tensorData, never raw .data on session outputs", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /async function tensorData\(tensor\)/);
+  assert.match(sam2Source, /await tensorData\(vis\.feats2\)/);
+  assert.match(sam2Source, /await tensorData\(dec\.pred_masks\)/);
+  assert.match(sam2Source, /await tensorData\(mem\.memory_tokens\)/);
+  assert.match(sam2Source, /await tensorData\(res\.conditioned_features\)/);
+  assert.doesNotMatch(sam2Source, /(?:vis|dec|mem|res)\.[a-zA-Z_]+\.data(?!\s*=)/);
+});
+
+test("conditioning happens once per run, never at chunk boundaries", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /const freshRun = Boolean\(body\.seedMask\) \|\| Boolean\(body\.seedPolygon\);/);
+  assert.match(sam2Source, /const isCond = freshRun && index === 0;/);
+  assert.doesNotMatch(sam2Source, /const isCond = index === 0;/);
+  // Later chunks re-decode the carry frame by memory, not by box.
+  assert.match(sam2Source, /runFrame\(rt, image, indices\[index\], isCond \? \{ box, reverse \} : \{ reverse \}\)/);
+});
+
+test("the original seed reference persists across chunks and the upscale does not dilate", () => {
+  const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
+  const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(sam2Source, /if \(!guard\.seedSize\) \{[\s\S]*?guard\.seedSize = \{/);
+  assert.match(sam2Source, /if \(!guard\.seedSize\)/);
+  assert.match(sam2Source, /seedGrowthExceeded\(area, seedArea\)/);
+  assert.match(sam2Source, /slowGrowthExceeded\(area, recentAreas\)/);
+  assert.match(sam2Source, /largeContext\.imageSmoothingEnabled = false;/);
+  assert.doesNotMatch(sam2Source, /largeContext\.imageSmoothingEnabled = true;/);
+  assert.match(appSource, /const seedLayer = \{ \.\.\.layer, padding: 0 \};/);
+  assert.match(appSource, /createMaskCanvas\(seedLayer, meta\.width, meta\.height, meta\.scale\)/);
 });
