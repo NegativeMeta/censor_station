@@ -1,5 +1,5 @@
-// Translations and language selection. The controller imports `t` and the
-// live `currentLanguage` binding; setLanguage updates storage and the binding.
+// Translations and language selection. The controller imports `t` and the
+// live `currentLanguage` binding; setLanguage updates storage and the binding.
 const TRANSLATIONS = {
   es: {
     "tabs.censor": "CENSURA", "tabs.optimizer": "OPTIMIZAR",
@@ -202,20 +202,20 @@ const GLOBAL_UI_COPY = {
 };
 for (const language of Object.keys(GLOBAL_UI_COPY)) Object.assign(ADDITIONAL_TRANSLATIONS[language], GLOBAL_UI_COPY[language]);
 
-const languageStorage = typeof localStorage === "undefined" ? null : localStorage;
+const languageStorage = typeof localStorage === "undefined" ? null : localStorage;
 export let currentLanguage = languageStorage?.getItem("censor-station-language") || "es";
 if (!TRANSLATIONS[currentLanguage]) currentLanguage = "es";
 
 export function t(key, values = {}) {
   let text = TRANSLATIONS[currentLanguage][key] || ADDITIONAL_TRANSLATIONS[currentLanguage]?.[key] || TRANSLATIONS.es[key] || ADDITIONAL_TRANSLATIONS.es[key] || key;
   return Object.entries(values).reduce((result, [name, value]) => result.replaceAll(`{${name}}`, String(value)), text);
-}
-
-export function setLanguage(next) {
-  currentLanguage = TRANSLATIONS[next] ? next : "es";
-  languageStorage?.setItem("censor-station-language", currentLanguage);
-  return currentLanguage;
-}
+}
+
+export function setLanguage(next) {
+  currentLanguage = TRANSLATIONS[next] ? next : "es";
+  languageStorage?.setItem("censor-station-language", currentLanguage);
+  return currentLanguage;
+}
 const TRACKING_COPY = {
   en: ["FRAME TRACKING", "Carries the marked area to the other frames and lets it adjust itself. Check the result.", "Direction", "Both directions", "Forward", "Backward", "Method", "Follow motion", "Fixed position", "First frame", "Last frame", "Propagate layer", "Undo propagation", "Processing {done}/{total} · frame {frame}", "Added {count} layers. Stopped at frames: {frames}. Review the results.", "Added {count} layers. Review the results.", "Propagation undone ({count} layers).", "Paint or select a nonempty area first.", "The range must include the current frame.", "Tracking failed: {message}", "Cancelled. {count} layers added; review or undo them.", "Tracking lost"],
   es: ["SEGUIMIENTO", "Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.", "Dirección", "Ambas direcciones", "Adelante", "Atrás", "Método", "Seguir movimiento", "Posición fija", "Primer frame", "Último frame", "Propagar capa", "Deshacer propagación", "Procesando {done}/{total} · frame {frame}", "{count} capas añadidas. Se detuvo en los frames: {frames}. Revisa los resultados.", "{count} capas añadidas. Revisa los resultados.", "Propagación deshecha ({count} capas).", "Primero pinta o selecciona una zona con contenido.", "El rango debe incluir el frame actual.", "Falló el seguimiento: {message}", "Cancelado. {count} capas añadidas; revísalas o deshazlas.", "Seguimiento perdido"],
