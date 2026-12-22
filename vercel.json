@@ -1,6 +1,6 @@
 {
   "buildCommand": "npm run build:web",
-  "outputDirectory": "dist",
+  "outputDirectory": "dist-web",
   "framework": null,
   "cleanUrls": true
 }

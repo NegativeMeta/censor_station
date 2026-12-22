@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 const skipBuild = args.includes("--skip-build");
 const repo = args.find((arg) => !arg.startsWith("--")) || process.env.HF_SPACE_REPO || "negativemeta/censor-station";
 const root = path.resolve(".");
-const dist = path.join(root, "dist");
+const dist = path.join(root, "dist-web");
 const onWindows = process.platform === "win32";
 
 const run = (command, commandArgs, options = {}) => {
@@ -40,7 +40,7 @@ if (!skipBuild) {
   const build = run(process.execPath, [path.join("tools", "build-web.mjs")]);
   if (build !== 0) process.exit(build);
 } else {
-  console.log("[deploy] skipping build; using the existing dist/");
+  console.log("[deploy] skipping build; using the existing dist-web/");
 }
 
 mkdirSync(dist, { recursive: true });

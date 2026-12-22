@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { folderAccess } from "./tools/folder-access.mjs";
 import { clamp, decodeDataUrl, readJsonBody, withTemporaryImage } from "./tools/server/image-api.mjs";
 import { createPythonWorker } from "./tools/server/python-worker.mjs";
+import { serveModel } from "./tools/server/models.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, "dist");
@@ -69,9 +70,9 @@ async function detect(request, response) {
   }
 }
 
-function unloadModel(request, response) {
+async function unloadModel(request, response) {
   try {
-    detectorWorker.stop();
+    await detectorWorker.stop();
     sendJson(response, 200, { ok: true, message: "Modelo descargado de memoria. Se recargará solo al analizar." });
   } catch (error) {
     sendJson(response, 500, { ok: false, message: error instanceof Error ? error.message : "No se pudo descargar el modelo." });
@@ -231,6 +232,9 @@ async function serveStatic(request, response) {
 
 const server = http.createServer(async (request, response) => {
   try {
+    if (request.method === "GET" && request.url.startsWith("/models/")) {
+      return await serveModel(request.url.slice("/models/".length), response);
+    }
     if (request.url === "/api/folder") {
       const host = request.headers.host;
       const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];

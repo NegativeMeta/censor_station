@@ -43,7 +43,7 @@ if not exist "node_modules" (
 )
 
 if not exist ".venv\Scripts\python.exe" (
-    echo [Censor Station] Local Python environment not found. Automatic detection may be unavailable.
+    echo [Censor Station] Python fallback unavailable. Browser detection is enabled.
     echo Set it up with:
     echo   python -m venv .venv
     echo   .venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -51,8 +51,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 if not exist "models\nsfw-anime-xl-x1280.pt" (
-    echo [Censor Station] Detection model not found. Manual editing is available.
-    echo Download nsfw-anime-xl-x1280.pt and place it in models.
+    echo [Censor Station] Optional Python detector checkpoint missing. Using ONNX.
     echo.
 )
 

@@ -3,6 +3,7 @@ dist/
 dist-web/
 .venv/
 models/*.onnx
+models/cache/
 models/*.pt
 public/models/*.onnx
 weights/

@@ -14,6 +14,8 @@
     "build:web": "node tools/build-web.mjs",
     "deploy:hf": "node tools/deploy-hf-space.mjs",
     "preview": "vite preview",
+    "preview:web": "vite preview --outDir dist-web",
+    "models:prepare": "node tools/prepare-models.mjs",
     "prestart": "npm run build",
     "start": "node server.mjs",
     "check": "node --check server.mjs && node --check public/app.js && npm run build"
