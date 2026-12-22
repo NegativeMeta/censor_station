@@ -11,6 +11,7 @@ export const activeStyle = signal("pixelate");
 export const globalScopeText = signal("Sin capas todavía");
 export const globalChipText = signal("GLOBAL");
 export const globalChipVisible = signal(false);
+export const globalMaskPaddingValue = signal("0 px");
 export const paddingValue = signal("8 px");
 export const brushSizeValue = signal("24 px");
 export const thresholdValue = signal("25%");

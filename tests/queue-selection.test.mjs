@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const source = ["app", "modules/detection"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 
 function functionBlock(start, end) {
   const from = source.indexOf(start);
@@ -75,7 +76,7 @@ test("Analyze images uses multiple selected images, but one or none means the wh
   };
   vm.runInNewContext([
     functionBlock("function queueAnalysisTargets() {", "\nfunction removeLegacyQueueSelectionUi"),
-    functionBlock("async function detectAll() {", "\n/** Raw detector call"),
+    functionBlock("async function detectAll() {", "/** Raw detector call"),
   ].join("\n"), context);
 
   await context.detectAll();
@@ -98,7 +99,7 @@ test("Analyze images uses multiple selected images, but one or none means the wh
   };
   vm.runInNewContext([
     functionBlock("function queueAnalysisTargets() {", "\nfunction removeLegacyQueueSelectionUi"),
-    functionBlock("async function detectAll() {", "\n/** Raw detector call"),
+    functionBlock("async function detectAll() {", "/** Raw detector call"),
   ].join("\n"), allContext);
   await allContext.detectAll();
   assert.deepEqual(allProcessed, ["one.png", "two.png", "three.png", "four.png"]);
@@ -150,7 +151,7 @@ test("cancelling a batch keeps completed updates and untouched images", async ()
   vm.runInNewContext([
     functionBlock("function requestAnalysisCancel() {", "\nfunction startAnalysisProgress"),
     functionBlock("function queueAnalysisTargets() {", "\nfunction removeLegacyQueueSelectionUi"),
-    functionBlock("async function detectAll() {", "\n/** Raw detector call"),
+    functionBlock("async function detectAll() {", "/** Raw detector call"),
   ].join("\n"), context);
 
   await context.detectAll();

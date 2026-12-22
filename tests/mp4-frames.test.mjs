@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/output"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 
 function functionBlock(start, end) {
   const from = appSource.indexOf(start);

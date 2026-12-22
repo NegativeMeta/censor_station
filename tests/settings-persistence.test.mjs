@@ -41,6 +41,7 @@ test("settings round-trip through the versioned storage key", () => {
   assert.equal(loaded.global.enabled, true);
   assert.equal(loaded.global.lineCount, 9);
   assert.equal(loaded.tracking.direction, "forward");
+  assert.equal(loaded.tracking.mode, "fixed");
   assert.equal(loaded.tracking.snap, false);
   assert.equal(loaded.optimizer.format, "webp");
   assert.equal(loaded.classes.nipple, true);
@@ -89,7 +90,7 @@ test("invalid values are normalized instead of corrupting the controls", () => {
   assert.equal(settings.global.blurPasses, 4);
   assert.equal(settings.global.pixelShape, "square");
   assert.equal(settings.tracking.direction, "both");
-  assert.equal(settings.tracking.method, "motion");
+  assert.equal(settings.tracking.mode, "auto");
   assert.equal(settings.optimizer.format, "original");
   assert.equal(settings.optimizer.quality, 70);
 });

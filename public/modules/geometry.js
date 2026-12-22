@@ -79,7 +79,7 @@ export function centerWithinDetections(polygon, detections, className = "") {
   const raw = String(className || "").toUpperCase();
   // A painted seed has no class of its own: any detection is a fair reference.
   const name = raw === "MANUAL" ? "" : raw;
-  const same = (detections || []).filter((box) => box?.polygon?.length >= 3 && box.visible !== false && box.source !== "manual"
+  const same = (detections || []).filter((box) => box?.polygon?.length >= 3 && box.visible !== false && !box.trackingId && box.source !== "manual"
     && (!name || String(box.class || "").toUpperCase() === name));
   if (!same.length) return true;
   const center = polygonCenter(polygon);

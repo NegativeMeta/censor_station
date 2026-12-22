@@ -18,7 +18,7 @@ export function createLayerView({ state, t, list, getItem, paintThumbnail, onSel
   }
 
   function signature(box, index) {
-    return [index, box.mode, box.visible, box.padding, box.maskInset, box.manualBlank, box.brushEdits?.length || 0, box.polygon?.length || 0].join("|");
+    return [index, box.mode, box.visible, box.padding, state.globalMaskPadding, box.maskInset, box.manualBlank, box.brushEdits?.length || 0, box.polygon?.length || 0].join("|");
   }
 
   function createRow() {

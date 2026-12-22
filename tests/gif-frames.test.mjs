@@ -5,7 +5,8 @@ import vm from "node:vm";
 import { readJsonBody } from "../tools/server/image-api.mjs";
 
 const gifSource = readFileSync(new URL("../tools/python/gif.py", import.meta.url), "utf8");
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/runtime", "modules/output", "modules/detection"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 const queueModuleSource = readFileSync(new URL("../public/modules/queue.js", import.meta.url), "utf8");
 const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 
@@ -62,7 +63,7 @@ test("all gif frames queue as pending images with timing metadata", () => {
 
 test("browser-decoded GIFs try the server encoder before gifenc", async () => {
   const start = appSource.indexOf("async function assembleGif(record) {");
-  const end = appSource.indexOf("\nfunction frameDataUrlToRgba", start);
+  const end = appSource.indexOf("function frameDataUrlToRgba", start);
   assert.ok(start >= 0 && end > start, "assembleGif should be present");
 
   let requestedUrl = "";
@@ -78,16 +79,12 @@ test("browser-decoded GIFs try the server encoder before gifenc", async () => {
     // assembleGif flushes pending settings and reads the target size first.
     flushSettingsProcessing() {},
     $: () => ({ value: "0" }),
-    isWebMode: () => false,
-    apiUrl: (path) => path,
+    desktop: { async assemble(payload) {
+      requestedUrl = "/api/gif/assemble";
+      assert.equal(payload.frames.length, 1);
+      return { ok: true, dataUrl: "data:image/gif;base64,AAAA", encoder: "gifski" };
+    } },
     requestAnimationFrame: (callback) => { callback(0); return 0; },
-    async fetch(url) {
-      requestedUrl = url;
-      return {
-        ok: true,
-        async json() { return { ok: true, dataUrl: "data:image/gif;base64,AAAA", encoder: "gifski" }; },
-      };
-    },
     dataUrlToBlob: () => ({ type: "image/gif" }),
     async writeGifOutput(_record, _blob) {},
     async frameDataUrlToRgba() { return { rgba: new Uint8ClampedArray(4) }; },
@@ -159,7 +156,7 @@ test("every save path shows the save loading dialog", () => {
 
 test("approve-all marks pending and saves immediately", () => {
   assert.match(appSource, /\$\("approve-all"\)\.addEventListener\("click"/);
-  assert.match(appSource, /file\.status = "approved";\s*\n\s*renderQueue\(\);\s*\n\s*updateProgress\(\);\s*\n\s*updateSingleModeUi\(\);\s*\n\s*await saveApprovedItems\(\);/);
+  assert.match(appSource, /if \(!await confirmExport\(state.files.filter[^\n]+return;[\s\S]*?file\.status = "approved";[\s\S]*?await saveApprovedItems\(true\);/);
   const toolbarSource = readFileSync(new URL("../src/components/Toolbar.jsx", import.meta.url), "utf8");
   assert.match(toolbarSource, /id="approve-all"/);
   assert.match(appSource, /actions\.approveAll/);

@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { HelpTip } from "./HelpTip.jsx";
-import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue } from "../signals.js";
+import { globalChipText, globalChipVisible, globalEnabled, globalScopeText, selectedBadge, activeStyle, globalMaskPaddingValue, paddingValue, brushSizeValue, thresholdValue, scanLevelValue, scanLevelLabel, maskThresholdValue, maskInsetValue, gifTargetValue } from "../signals.js";
 
 // Preact rewrites a range input's value whenever the rendered value differs from
 // the DOM one, which snapped sliders back mid-drag. Binding each slider to the
@@ -74,6 +74,8 @@ export function SettingsPanel() {
         <label className="field-label censor-settings-label" data-i18n="controls.optionsTitle">OPTIONS</label>
         <div className="field-row"><label className="field-label" htmlFor="padding" data-i18n="controls.padding">Margen de seguridad</label><output id="padding-value">{paddingValue.value}</output></div>
         <input id="padding" type="range" min="0" max="60" value={sliderNumber(paddingValue, 8)} disabled />
+        <div className="field-row"><label className="field-label" htmlFor="global-mask-padding" data-i18n="controls.globalMaskPadding">Margen extra global</label><output id="global-mask-padding-value">{globalMaskPaddingValue.value}</output></div>
+        <input id="global-mask-padding" type="range" min="0" max="60" value={sliderNumber(globalMaskPaddingValue, 0)} />
         <div className="field-row"><label className="field-label" htmlFor="brush-size" data-i18n="controls.brushSize" data-i18n-title="controls.brushHelp" title="Left click paints censorship; if there are no layers, the first click creates one automatically. Right click erases inside the selected area.">Tamaño del pincel</label><output id="brush-size-value">{brushSizeValue.value}</output></div>
         <input id="brush-size" type="range" min="4" max="120" value={sliderNumber(brushSizeValue, 24)} disabled />
         <div className="field-row"><span className="field-label-row"><label className="field-label" htmlFor="threshold" data-i18n="controls.threshold">Umbral automático</label><HelpTip textKey="controls.thresholdHelp" label="Ayuda sobre el umbral automático">¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.</HelpTip></span><output id="threshold-value">{thresholdValue.value}</output></div>
@@ -103,7 +105,10 @@ export function SettingsPanel() {
         <select id="style-select" className="select style-select-hidden" disabled aria-hidden="true" tabIndex={-1}>
           <option value="pixelate" data-i18n="censor.pixelateOption">Píxeles</option><option value="blur" data-i18n="censor.blurOption">Desenfoque</option><option value="lines" data-i18n="censor.linesOption">Múltiples líneas negras</option><option value="glow-white" data-i18n="censor.glowWhiteOption">Blanco resplandeciente</option>
         </select>
-        <section id="style-advanced" className="style-advanced" hidden aria-live="polite" />
+        <details className="tracking-options">
+          <summary data-i18n="tracking.advanced">Advanced</summary>
+          <section id="style-advanced" className="style-advanced" hidden aria-live="polite" />
+        </details>
       </div>
       <div id="global-settings" className="censor-settings-group">
         <GlobalApplyToggle />
@@ -112,19 +117,32 @@ export function SettingsPanel() {
 
       <Accordion id="tracking-controls" titleKey="tracking.title" title="FRAME TRACKING" className="tracking-accordion">
         <span className="field-label-row"><HelpTip textKey="tracking.help" label="Ayuda sobre el seguimiento de frames">Lleva la zona marcada al resto de fotogramas y deja que se ajuste sola. Revisa el resultado.</HelpTip></span>
+        <label className="field-label" htmlFor="tracking-mode" data-i18n="tracking.mode">Mode</label>
+        <select id="tracking-mode" className="select">
+          <option value="auto" data-i18n="tracking.modeAuto">Precise (SAM 2)</option>
+          <option value="fast" data-i18n="tracking.modeFast">Fast</option>
+          <option value="interactive" data-i18n="tracking.modeInteractive">Interactive</option>
+          <option value="fixed" data-i18n="tracking.fixed">Fixed position</option>
+        </select>
         <label className="field-label" htmlFor="tracking-direction" data-i18n="tracking.direction">Direction</label>
         <select id="tracking-direction" className="select"><option value="both" data-i18n="tracking.both">Both directions</option><option value="forward" data-i18n="tracking.forward">Forward</option><option value="backward" data-i18n="tracking.backward">Backward</option></select>
-        <label className="field-label" htmlFor="tracking-method" data-i18n="tracking.method">Method</label>
-        <select id="tracking-method" className="select"><option value="motion" data-i18n="tracking.motion">Follow motion</option><option value="fixed" data-i18n="tracking.fixed">Fixed position</option></select>
-        <label className="global-toggle"><input id="tracking-snap" type="checkbox" defaultChecked /><span className="field-label" data-i18n="tracking.snapDetections">Snap to analyzed detections</span></label>
         <div className="tracking-range"><label><span data-i18n="tracking.start">First frame</span><input id="tracking-start" type="number" min="1" defaultValue="1" /></label><label><span data-i18n="tracking.end">Last frame</span><input id="tracking-end" type="number" min="1" defaultValue="1" /></label></div>
-        <div className="tracking-mode-row"><label className="field-label" htmlFor="tracking-mode" data-i18n="tracking.mode">Mode</label><select id="tracking-mode" className="select"><option value="auto" data-i18n="tracking.modeAuto">Automatic (SAM 2 / motion)</option><option value="interactive" data-i18n="tracking.modeInteractive">Interactive (paint frame by frame)</option></select></div>
+        <details className="tracking-options">
+          <summary data-i18n="tracking.advanced">Advanced</summary>
+          <label className="global-toggle"><input id="tracking-all" type="checkbox" /><span className="field-label" data-i18n="tracking.all">Track all visible layers</span></label>
+          <label className="global-toggle"><input id="tracking-keyframe" type="checkbox" /><span className="field-label" data-i18n="tracking.keyframe">Protect as keyframe</span></label>
+          <label className="global-toggle"><input id="tracking-snap" type="checkbox" defaultChecked /><span className="field-label" data-i18n="tracking.snapDetections">Snap to analyzed detections</span></label>
+        </details>
         <button id="tracking-skip" className="button secondary" disabled hidden data-i18n="tracking.skipFrame">Skip frame</button>
         <button id="tracking-interactive-start" className="button secondary" disabled data-i18n="tracking.interactiveStart">Start</button>
         <button id="tracking-interactive-stop" className="button ghost-danger" disabled hidden data-i18n="tracking.interactiveStop">Stop interactive</button>
         <button id="tracking-undo" className="button ghost-danger" disabled data-i18n="tracking.undo">Undo propagation</button>
         </Accordion>
 
+      <output id="model-status" className="model-status" aria-live="polite">
+        <span>SAM 2</span><span id="sam-status" />
+        <span>ONNX</span><span id="onnx-status" />
+      </output>
       <dialog id="tracking-dialog" className="tracking-dialog" aria-labelledby="tracking-title">
         <h2 id="tracking-title" data-i18n="tracking.title">FRAME TRACKING</h2>
         <div className="tracking-meter" id="tracking-meter" data-state="idle" style={{ "--progress": 0 }}>

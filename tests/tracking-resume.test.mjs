@@ -42,10 +42,11 @@ test("a missing signature never moves the user somewhere else", () => {
 });
 
 test("the controller uses the decision and keeps the stop reason out of the notice", () => {
-  const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const appSource = ["app", "modules/tracking"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
   const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
-  assert.match(appSource, /import \{ pickResumeFrame \} from "\.\/modules\/resume\.js";/);
-  assert.match(appSource, /const resume = await trackingResumeFrame\(/);
+  assert.match(appSource, /import \{ pickResumeFrame \} from "\.\/resume\.js";/);
+  assert.match(appSource, /const resume = fast \? first : await trackingResumeFrame\(/);
   assert.match(appSource, /const pick = pickResumeFrame\(\{ index, length: family\.length, before, here, after, sameScene: sam2\.sameScene \}\);/);
   // One sentence for the user; the guard that fired only goes to the console.
   assert.doesNotMatch(appSource, /sam2Notes/);

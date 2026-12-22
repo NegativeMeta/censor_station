@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 
 const gifSource = readFileSync(new URL("../src/browserGif.js", import.meta.url), "utf8");
 const mainSource = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/output"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 
 test("the browser pipeline prefers gifski-wasm and keeps gifenc as fallback", () => {
   assert.match(gifSource, /export async function encodeGifski/);

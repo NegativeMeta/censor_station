@@ -9,14 +9,14 @@ const TRANSLATIONS = {
     "brand.tag": "// LET'S CENSOR!", "topbar.tag": "MAGICAL FILTER // ONLINE", "language.label": "Idioma",
     "toolbar.chooseImage": "Abrir imagen", "toolbar.chooseInput": "Abrir carpeta", "toolbar.chooseOutput": "Carpeta de salida", "toolbar.outputUnsupported": "La carpeta de salida no está disponible en este navegador. Usa Chrome o Edge, o guarda las imágenes como ZIP.", "toolbar.noFolder": "Ninguna carpeta seleccionada", "toolbar.outputHint": "Se guardarán en la subcarpeta censored si no eliges salida", "toolbar.singleHint": "Se descargará al guardar esta imagen", "toolbar.outputName": "Salida: {name}", "toolbar.analyze": "Analizar imágenes (IA)", "toolbar.analyzeImage": "Analizar imagen (IA)", "toolbar.aiHelp": "Las funciones de IA cargan un modelo local y necesitan una GPU con suficiente VRAM para analizar con fluidez.", "toolbar.saveApproved": "Guardar aprobadas", "toolbar.saveImage": "Guardar imagen", "toolbar.saveGif": "Guardar GIF", "toolbar.unloadModel": "Liberar modelos",
     "status.ready": "ESTADO: LISTO", "status.review": "MODO: REVISIÓN",
-    "queue.eyebrow": "COLA", "queue.title": "Imágenes", "queue.empty": "Elige una carpeta para comenzar",
+    "queue.eyebrow": "COLA", "queue.title": "Imágenes", "queue.empty": "Abre un archivo o una carpeta para empezar.", "canvas.openFile": "Abrir archivo",
     "review.eyebrow": "REVISIÓN", "review.empty": "Selecciona una imagen", "review.previous": "Anterior", "review.next": "Siguiente",
     "canvas.noDetections": "Sin detecciones", "canvas.preview": "VISTA PREVIA EN VIVO // EDITOR DE MÁSCARAS", "canvas.auto": "Auto", "canvas.manual": "Manual",
-    "layers.title": "SETTINGS", "layers.none": "Ninguna", "layers.stack": "LAYER STACK", "layers.empty": "Analiza una imagen para crear capas", "layers.noDetections": "No hay capas detectadas", "layers.layer": "Capa", "layers.add": "Añadir capa", "layers.delete": "Eliminar", "layers.manual": "Manual", "layers.auto": "Máscara automática", "layers.show": "Mostrar capa", "layers.hide": "Ocultar capa", "layers.selected": "{index} seleccionada",
-    "censor.title": "CENSOR", "censor.type": "CENSOR TYPE", "censor.settings": "CENSOR SETTINGS", "censor.style": "Estilo de la selección", "censor.pixelate": "PIXELATE", "censor.blur": "BLUR", "censor.lines": "LÍNEAS", "censor.glowWhite": "BLANCO GLOW", "censor.pixelateOption": "Píxeles", "censor.blurOption": "Desenfoque", "censor.linesOption": "Múltiples líneas negras", "censor.glowWhiteOption": "Blanco resplandeciente",
+    "layers.title": "AJUSTES", "layers.none": "Ninguna", "layers.stack": "CAPAS", "layers.empty": "Analiza una imagen para crear capas", "layers.noDetections": "No hay capas detectadas", "layers.layer": "Capa", "layers.add": "Añadir capa", "layers.delete": "Eliminar", "layers.manual": "Manual", "layers.auto": "Máscara automática", "layers.show": "Mostrar capa", "layers.hide": "Ocultar capa", "layers.selected": "{index} seleccionada",
+    "censor.title": "CENSOR", "censor.type": "CENSOR TYPE", "censor.settings": "CENSURA", "censor.style": "Estilo de la selección", "censor.pixelate": "PÍXELES", "censor.blur": "DESENFOQUE", "censor.lines": "LÍNEAS", "censor.glowWhite": "BLANCO GLOW", "censor.pixelateOption": "Píxeles", "censor.blurOption": "Desenfoque", "censor.linesOption": "Múltiples líneas negras", "censor.glowWhiteOption": "Blanco resplandeciente",
     "controls.optionsTitle": "OPTIONS", "controls.padding": "Margen de seguridad", "controls.brushSize": "Tamaño del pincel", "controls.brushHelp": "Con el botón izquierdo pintas censura; si no hay capas, el primer clic crea una automáticamente. Con el derecho borras dentro de la zona seleccionada.", "controls.threshold": "Umbral automático", "controls.thresholdHelp": "¿Se le escapa alguna zona? Baja el umbral. ¿Marca de más? Súbelo.", "controls.scanLevel": "Intensidad del escaneo", "controls.scanLevelHelp": "Rápido mira la imagen una sola vez. Equilibrado también se acerca a las zonas dudosas. A fondo revisa cada rincón: tarda más y puede marcar cosas que estaban bien.", "scan.1": "Rápido", "scan.2": "Equilibrado", "scan.3": "A fondo", "controls.maskThreshold": "Precisión del contorno", "controls.maskThresholdHelp": "Ajusta el borde más al cuerpo. Después vuelve a analizar para verlo.", "controls.maskInset": "Ajuste interior", "controls.maskInsetHelp": "Recorta un poco el borde de la zona automática para no tapar de más.",
     "classes.title": "Partes a censurar", "classes.help": "Elige qué partes quieres que se detecten. Puedes cambiarlo cuando quieras.", "class.vagina": "Vagina", "class.penis": "Pene", "class.anus": "Ano",
-    "actions.reject": "Rechazar y saltar", "actions.rejectShort": "Rechazar", "actions.approve": "APPROVE", "actions.approveAll": "APROBAR TODO", "actions.save": "GUARDAR", "layers.recheckHint": "Ctrl + clic para sumar a la re-revisión", "recheck.help": "Selecciona capas con Ctrl + clic y vuelve a detectarlas solo a ellas con el umbral actual (deslizador Umbral automático).", "recheck.run": "Re-revisar selección", "recheck.runOne": "Re-revisar 1 capa", "recheck.running": "Re-revisando {count} capas al {threshold}%…", "recheck.done": "{count} capas actualizadas.", "recheck.doneMissing": "{updated} actualizadas, {missing} sin coincidencia.", "save.saving": "Guardando…", "save.imagesSaved": "imágenes guardadas", "global.title": "Ajustes globales", "global.enable": "Aplicar a toda la cola", "global.help": "Actívalo y estos valores se aplican a todas las capas de todas las imágenes de la cola. Cambiar aquí reescribe cada capa; el pincel y las zonas dibujadas no se tocan.", "global.style": "Estilo para todas", "global.applied": "Ajustes globales aplicados a {count} capas.", "global.empty": "No hay capas en la cola. Analiza primero.", "global.previewing": "Vista previa en la imagen actual · {total} imágenes en cola.", "global.propagating": "Aplicando a la cola… {done}/{total} imágenes.",
+    "actions.reject": "Rechazar y saltar", "actions.rejectShort": "Rechazar", "actions.approve": "APROBAR", "actions.approveAll": "APROBAR TODO", "actions.save": "GUARDAR", "layers.recheckHint": "Ctrl + clic para sumar a la re-revisión", "recheck.help": "Selecciona capas con Ctrl + clic y vuelve a detectarlas solo a ellas con el umbral actual (deslizador Umbral automático).", "recheck.run": "Re-revisar selección", "recheck.runOne": "Re-revisar 1 capa", "recheck.running": "Re-revisando {count} capas al {threshold}%…", "recheck.done": "{count} capas actualizadas.", "recheck.doneMissing": "{updated} actualizadas, {missing} sin coincidencia.", "save.saving": "Guardando…", "save.imagesSaved": "imágenes guardadas", "global.title": "Ajustes globales", "global.enable": "Aplicar a toda la cola", "global.help": "Actívalo y estos valores se aplican a todas las capas de todas las imágenes de la cola. Cambiar aquí reescribe cada capa; el pincel y las zonas dibujadas no se tocan.", "global.style": "Estilo para todas", "global.applied": "Ajustes globales aplicados a {count} capas.", "global.empty": "No hay capas en la cola. Analiza primero.", "global.previewing": "Vista previa en la imagen actual · {total} imágenes en cola.", "global.propagating": "Aplicando a la cola… {done}/{total} imágenes.",
         "notice.noImages": "No encontré imágenes compatibles en esa carpeta.", "notice.folderUnsupported": "Tu navegador no permite elegir carpetas. Usa Chrome o Edge recientes.", "notice.saveAtLeast": "Aprueba al menos una imagen antes de guardar aprobadas.", "notice.reviewComplete": "Ya no quedan imágenes por aprobar. ¿Quieres guardar ahora las imágenes aprobadas?", "notice.saveLater": "Las imágenes aprobadas quedaron listas. Puedes guardarlas con «Guardar aprobadas».", "notice.savedOne": "1 imagen guardada.", "notice.savedMany": "{count} imágenes guardadas.", "notice.analyzing": "Analizando carpeta localmente…", "notice.analyzingImage": "Analizando imagen localmente…", "notice.analysisDone": "Análisis terminado. Revisa cada imagen, ajusta las zonas y aprueba solo las correctas.", "notice.analysisImageDone": "Análisis terminado. Ajusta la zona y guarda la imagen cuando esté lista.", "notice.detectorUnavailable": "Detector automático no disponible: {message} Puedes seguir dibujando zonas manuales.", "notice.modelUnloaded": "Modelos liberados de la memoria. Se cargan de nuevo al analizar o seguir.", "notice.modelUnloadServerDown": "Sesión del navegador liberada. El servidor no respondió: arranca el backend para liberar su memoria también.", "notice.gifTooManyFrames": "«{name}» tiene {count} frames y el límite es {limit}. No se puede procesar ese GIF.", "dialog.gifLimitTitle": "GIF demasiado largo", "dialog.gifLimitBody": "«{name}» tiene {count} frames y el límite es {limit}. Reduce el GIF o divídelo en partes para censurarlo.", "dialog.dismiss": "Entendido", "gif.expanding": "Extrayendo frames del GIF…", "gif.framesLoaded": "frames cargados", "notice.gifReady": "GIF cargado: {count} frames en cola. Pulsa «Analizar» para detectar zonas.", "toolbar.analyzeGif": "Analizar frames",
     "status.approved": "Aprobada", "status.rejected": "Saltada", "status.pending": "Pendiente", "status.edited": "Editado", "status.noLayers": "Sin capas", "status.detectedOne": "1 capa detectada", "status.detectedMany": "{count} capas detectadas", "canvas.summaryOne": "1 capa · {status}", "canvas.summaryMany": "{count} capas · {status}", "canvas.manualHint": "Sin capas detectadas · haz clic para crear una capa", "progress.none": "Sin carpeta", "progress.one": "1 aprobada", "progress.many": "{count} aprobadas", "progress.detail": "{count} de {total} aprobadas", "progress.analyzing": "Analizando {current} de {total}", "footer.local": "Censor Station 0.1 · procesamiento local", "footer.motto": "Let's censor until the world is free and this tool becomes useless!", "footer.instructions": "Izquierdo pinta · derecho borra"
   },
@@ -26,7 +26,7 @@ const TRANSLATIONS = {
     "brand.tag": "// LET'S CENSOR!", "topbar.tag": "MAGICAL FILTER // ONLINE", "language.label": "Language",
     "toolbar.chooseImage": "Open image", "toolbar.chooseInput": "Open folder", "toolbar.chooseOutput": "Output folder", "toolbar.outputUnsupported": "The output folder is not available in this browser. Use Chrome or Edge, or save the images as a ZIP.", "toolbar.noFolder": "No folder selected", "toolbar.outputHint": "Files are saved in a censored subfolder if no output is chosen", "toolbar.singleHint": "The image will download when saved", "toolbar.outputName": "Output: {name}", "toolbar.analyze": "Analyze images (AI)", "toolbar.analyzeImage": "Analyze image (AI)", "toolbar.aiHelp": "AI features load a local model and need a GPU with enough VRAM to analyze smoothly.", "toolbar.saveApproved": "Save approved", "toolbar.saveImage": "Save image", "toolbar.saveGif": "Save GIF", "toolbar.unloadModel": "Unload models",
     "status.ready": "STATUS: READY", "status.review": "MODE: REVIEW",
-    "queue.eyebrow": "QUEUE", "queue.title": "Images", "queue.empty": "Choose a folder to begin",
+    "queue.eyebrow": "QUEUE", "queue.title": "Images", "queue.empty": "Open a file or folder to begin.", "canvas.openFile": "Open file",
     "review.eyebrow": "REVIEW", "review.empty": "Select an image", "review.previous": "Previous", "review.next": "Next",
     "canvas.noDetections": "No detections", "canvas.preview": "LIVE PREVIEW // MASK EDITOR", "canvas.auto": "Auto", "canvas.manual": "Manual",
     "layers.title": "SETTINGS", "layers.none": "None", "layers.stack": "LAYER STACK", "layers.empty": "Analyze an image to create layers", "layers.noDetections": "No layers detected", "layers.layer": "Layer", "layers.add": "Add layer", "layers.delete": "Delete", "layers.manual": "Manual", "layers.auto": "Automatic mask", "layers.show": "Show layer", "layers.hide": "Hide layer", "layers.selected": "{index} selected",
@@ -43,7 +43,7 @@ const TRANSLATIONS = {
     "brand.tag": "// 検閲しよう!", "topbar.tag": "魔法フィルター // ONLINE", "language.label": "言語",
     "toolbar.chooseImage": "画像を開く", "toolbar.chooseInput": "フォルダーを選択", "toolbar.chooseOutput": "出力フォルダー", "toolbar.outputUnsupported": "このブラウザでは出力フォルダーを利用できません。Chrome または Edge を使用するか、ZIP で保存してください。", "toolbar.noFolder": "フォルダー未選択", "toolbar.outputHint": "出力先を選ばない場合、censored サブフォルダーに保存します", "toolbar.singleHint": "保存すると画像をダウンロードします", "toolbar.outputName": "出力: {name}", "toolbar.analyze": "画像をすべて解析（AI）", "toolbar.analyzeImage": "この画像を解析（AI）", "toolbar.aiHelp": "AI機能はローカルモデルを読み込むため、快適に解析するには十分なVRAMを備えたGPUが必要です。", "toolbar.saveApproved": "承認済みを保存", "toolbar.saveImage": "画像を保存", "toolbar.saveGif": "GIFを保存", "toolbar.unloadModel": "全モデルを解放",
     "status.ready": "状態: 準備完了", "status.review": "モード: レビュー",
-    "queue.eyebrow": "キュー", "queue.title": "画像", "queue.empty": "開始するフォルダーを選択",
+    "queue.eyebrow": "キュー", "queue.title": "画像", "queue.empty": "ファイルまたはフォルダーを開いて開始", "canvas.openFile": "ファイルを開く",
     "review.eyebrow": "レビュー", "review.empty": "画像を選択", "review.previous": "前へ", "review.next": "次へ",
     "canvas.noDetections": "検出なし", "canvas.preview": "ライブプレビュー // マスクエディター", "canvas.auto": "自動", "canvas.manual": "手動",
     "layers.title": "設定", "layers.none": "なし", "layers.stack": "レイヤー", "layers.empty": "画像を解析してレイヤーを作成", "layers.noDetections": "レイヤー未検出", "layers.layer": "レイヤー", "layers.add": "レイヤー追加", "layers.delete": "削除", "layers.manual": "手動", "layers.auto": "自動マスク", "layers.show": "レイヤーを表示", "layers.hide": "レイヤーを隠す", "layers.selected": "{index} 件を選択",
@@ -60,7 +60,7 @@ const TRANSLATIONS = {
     "brand.tag": "// 开始遮挡!", "topbar.tag": "魔法过滤器 // ONLINE", "language.label": "语言",
     "toolbar.chooseImage": "打开图片", "toolbar.chooseInput": "选择文件夹", "toolbar.chooseOutput": "输出文件夹", "toolbar.outputUnsupported": "此浏览器不支持输出文件夹。请使用 Chrome 或 Edge，或保存为 ZIP。", "toolbar.noFolder": "未选择文件夹", "toolbar.outputHint": "未选择输出文件夹时，会保存到 censored 子文件夹", "toolbar.singleHint": "保存时将下载这张图片", "toolbar.outputName": "输出：{name}", "toolbar.analyze": "分析全部图片（AI）", "toolbar.analyzeImage": "分析当前图片（AI）", "toolbar.aiHelp": "AI 功能需要加载本地模型，建议使用显存充足的 GPU 以获得流畅体验。", "toolbar.saveApproved": "保存已批准", "toolbar.saveImage": "保存图片", "toolbar.saveGif": "保存 GIF", "toolbar.unloadModel": "释放所有模型",
     "status.ready": "状态：就绪", "status.review": "模式：审核",
-    "queue.eyebrow": "队列", "queue.title": "图片", "queue.empty": "选择文件夹开始",
+    "queue.eyebrow": "队列", "queue.title": "图片", "queue.empty": "打开文件或文件夹开始", "canvas.openFile": "打开文件",
     "review.eyebrow": "审核", "review.empty": "选择一张图片", "review.previous": "上一张", "review.next": "下一张",
     "canvas.noDetections": "没有检测结果", "canvas.preview": "实时预览 // 遮挡编辑器", "canvas.auto": "自动", "canvas.manual": "手动",
     "layers.title": "设置", "layers.none": "无", "layers.stack": "图层堆栈", "layers.empty": "分析图片以创建图层", "layers.noDetections": "未检测到图层", "layers.layer": "图层", "layers.add": "添加图层", "layers.delete": "删除", "layers.manual": "手动", "layers.auto": "自动蒙版", "layers.show": "显示图层", "layers.hide": "隐藏图层", "layers.selected": "已选择第 {index} 个",
@@ -295,11 +295,44 @@ for (const [language, label] of Object.entries(TRACKING_REASON_ELSEWHERE)) {
   TRANSLATIONS[language]["tracking.reasonElsewhere"] = label;
 }
 
+const reviewCopy = {
+  es: [
+    "Hay {count} fotogramas sin máscara visible o con seguimiento perdido. Revisa {name}, fotograma {frame}. ¿Exportar de todos modos? Pulsa Cancelar para revisarlo.",
+    "Encontré ediciones locales para los archivos que abriste. ¿Recuperar las máscaras y el progreso de revisión?",
+    "No se pudo guardar o recuperar el borrador local. Mantén esta pestaña abierta.",
+  ],
+  en: [
+    "{count} frames have no visible mask or lost tracking. Check {name}, frame {frame}. Export anyway? Cancel to review.",
+    "Local edits found for the files you opened. Restore masks and review progress?",
+    "Could not save or load the local draft. Keep this tab open.",
+  ],
+  ja: [
+    "マスク未表示または追跡失敗のフレームが{count}件あります。{name}のフレーム{frame}を確認してください。このまま出力しますか？キャンセルで確認します。",
+    "ローカルに保存されたマスクと確認状況を復元しますか？",
+    "下書きを保存または読み込めません。このタブを開いたままにしてください。",
+  ],
+  zh: [
+    "有 {count} 帧没有可见蒙版或跟踪丢失。请检查 {name} 第 {frame} 帧。仍要导出吗？取消可查看。",
+    "发现已打开文件的本地编辑记录。恢复蒙版和审核进度吗？",
+    "无法保存或加载本地草稿。请保持此标签页打开。",
+  ],
+};
+for (const [language, [warning, restore, storage]] of Object.entries(reviewCopy)) {
+  Object.assign(TRANSLATIONS[language], { "review.export": warning, "review.restore": restore, "review.storage": storage });
+}
+
 // Interactive mode: paint a mask on one frame, lift the mouse, move on.
 const INTERACTIVE_TRACKING_COPY = {
   en: {
     "tracking.mode": "Mode",
-    "tracking.modeAuto": "Automatic (SAM 2 / motion)",
+    "tracking.modeAuto": "Precise (SAM 2)",
+    "tracking.advanced": "Advanced",
+    "tracking.all": "Track all visible layers",
+    "tracking.keyframe": "Protect this layer as a keyframe",
+    "tracking.idle": "Idle",
+    "tracking.modeFast": "Fast (motion)",
+    "notice.modelUnloadFailed": "Could not unload all models.",
+    "controls.globalMaskPadding": "Extra margin for all masks",
     "tracking.modeInteractive": "Interactive (paint frame by frame)",
     "tracking.skipFrame": "Skip frame",
     "tracking.interactiveStart": "Start",
@@ -311,7 +344,14 @@ const INTERACTIVE_TRACKING_COPY = {
   },
   es: {
     "tracking.mode": "Modo",
-    "tracking.modeAuto": "Automático (SAM 2 / movimiento)",
+    "tracking.modeAuto": "Preciso (SAM 2)",
+    "tracking.advanced": "Opciones avanzadas",
+    "tracking.all": "Seguir todas las capas visibles",
+    "tracking.keyframe": "Proteger esta capa como fotograma clave",
+    "tracking.idle": "En espera",
+    "tracking.modeFast": "Rápido (movimiento)",
+    "notice.modelUnloadFailed": "No se pudieron liberar todos los modelos.",
+    "controls.globalMaskPadding": "Margen extra global",
     "tracking.modeInteractive": "Interactivo (pintar frame a frame)",
     "tracking.skipFrame": "Omitir frame",
     "tracking.interactiveStart": "Iniciar",
@@ -323,7 +363,14 @@ const INTERACTIVE_TRACKING_COPY = {
   },
   ja: {
     "tracking.mode": "モード",
-    "tracking.modeAuto": "自動 (SAM 2 / 動き)",
+    "tracking.modeAuto": "高精度 (SAM 2)",
+    "tracking.advanced": "詳細設定",
+    "tracking.all": "表示中の全レイヤーを追跡",
+    "tracking.keyframe": "このレイヤーをキーフレームとして保護",
+    "tracking.idle": "待機中",
+    "tracking.modeFast": "高速 (動き)",
+    "notice.modelUnloadFailed": "すべてのモデルを解放できませんでした。",
+    "controls.globalMaskPadding": "全マスクの追加余白",
     "tracking.modeInteractive": "インタラクティブ (フレームごとに描画)",
     "tracking.skipFrame": "フレームをスキップ",
     "tracking.interactiveStart": "開始",
@@ -335,7 +382,14 @@ const INTERACTIVE_TRACKING_COPY = {
   },
   zh: {
     "tracking.mode": "模式",
-    "tracking.modeAuto": "自动 (SAM 2 / 运动)",
+    "tracking.modeAuto": "精确 (SAM 2)",
+    "tracking.advanced": "高级选项",
+    "tracking.all": "跟踪所有可见图层",
+    "tracking.keyframe": "将此图层保护为关键帧",
+    "tracking.idle": "空闲",
+    "tracking.modeFast": "快速 (运动)",
+    "notice.modelUnloadFailed": "未能释放所有模型。",
+    "controls.globalMaskPadding": "所有蒙版的额外边距",
     "tracking.modeInteractive": "交互 (逐帧绘制)",
     "tracking.skipFrame": "跳过帧",
     "tracking.interactiveStart": "开始",
@@ -451,4 +505,3 @@ const TRACKING_EMPTY_REASON = {
 for (const [language, label] of Object.entries(TRACKING_EMPTY_REASON)) {
   TRANSLATIONS[language]["tracking.reasonEmpty"] = label;
 }
-

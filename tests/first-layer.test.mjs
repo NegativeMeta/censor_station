@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/editor"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 
 test("large images warm the layer thumbnail before the first click", () => {
   assert.match(appSource, /function scheduleLayerThumbnailWarmup/);

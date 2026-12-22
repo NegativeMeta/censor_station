@@ -7,8 +7,8 @@ Local desktop-style web app for reviewing images, detecting sensitive areas, app
 ## Features
 
 - Automatic and manual censorship.
-- Desktop frame tracking: propagate a painted or detected layer forward,
-  backward, or both ways through the same animation, with undo and cancellation.
+- Shared tracking for GIF and MP4 frames with four modes, protected keyframes,
+  multi-layer propagation and grouped undo.
 - GIF support: every frame queues as an image; analysis fills detections and
   the final GIF keeps original timing, loop count, and untouched frames.
 - Pixelate, blur, black-line, and white-glow modes.
@@ -19,12 +19,14 @@ Local desktop-style web app for reviewing images, detecting sensitive areas, app
 ## Requirements
 
 - Node.js 20.19 or newer.
-- Python 3.10 or newer for detection and optimization.
-- `nsfw-anime-xl-x1280.pt` in `models/` for automatic detection.
+- A browser with WebGPU or WebAssembly support.
+- Optional Python 3.10+ environment for the desktop fallback services.
 
 ## Detection model
 
-Automatic detection uses the `nsfw-anime-xl-x1280.pt` checkpoint published by [01miku on Hugging Face](https://huggingface.co/01miku/anime-nsfw-segm-yolo26). Download the [checkpoint file](https://huggingface.co/01miku/anime-nsfw-segm-yolo26/resolve/main/nsfw-anime-xl-x1280.pt) and place it in the `models/` directory.
+Both builds run ONNX detection in an isolated browser worker. The optional
+Python detector uses the [01miku checkpoint](https://huggingface.co/01miku/anime-nsfw-segm-yolo26/resolve/main/nsfw-anime-xl-x1280.pt)
+in `models/`. Install its dependencies with `python -m pip install -r requirements.txt`.
 
 Credit: 01miku. The local checkpoint matches the published file by SHA-256. The model card lists an MIT license, while the embedded Ultralytics checkpoint metadata lists AGPL-3.0; review the upstream terms before redistributing the weights.
 
@@ -43,7 +45,20 @@ npm install
 npm start
 ```
 
-Open `http://127.0.0.1:4173` in your browser.
+Open `http://127.0.0.1:4173` in your browser. Node serves the editor from
+`dist/`. The default desktop configuration checks local ONNX files before
+downloading missing weights into `models/cache/`. Files are checked against
+the expected length and SHA-256 digest. Use the following commands to prepare
+all five files online and then verify them without network access.
+
+```powershell
+npm run models:prepare
+npm run models:prepare -- --offline
+```
+
+Once dependencies, the desktop build and the weights are present, run
+`node server.mjs` offline. Leave `VITE_WEB_MODEL_URL` unset for local inference.
+**Unload models** frees active sessions and keeps the weights on disk.
 
 ## Web version
 
@@ -59,36 +74,19 @@ Build the static version with:
 
 ```powershell
 npm run build:web
-npm run preview -- --host 127.0.0.1 --port 4174
+npm run preview:web -- --host 127.0.0.1 --port 4174
 ```
 
-`build:web` sets `VITE_APP_MODE=web`, skips the local server endpoints, and
-removes `dist/models` from the build. The 241 MB ONNX model must be served from
-Hugging Face or another CDN; set `VITE_WEB_MODEL_URL` to override the default.
-The output in `dist/` is the directory to upload to Cloudflare Pages, Netlify,
-Vercel, or any static host.
+Deploy only `dist-web/`. The web build leaves `dist/` intact and excludes
+local weights. It fetches the detector and SAM 2 from Hugging Face. Override
+the detector URL with `VITE_WEB_MODEL_URL` at build time.
 
 On Windows, you can also double-click `start_censor_station_web.bat`. It installs
 dependencies when needed, builds the static web version, and keeps the preview
 server open at `http://127.0.0.1:4174`.
 
-For local development, export the model into `public/models/`:
-
-```powershell
-python -m pip install -r requirements-web-export.txt
-python -m tools.python.export_web_model --output public/models
-npm run build
-```
-
-The ONNX file is intentionally ignored because it is large. The default web
-build loads the versioned export from the public [Hugging Face model repository](https://huggingface.co/negativemeta/censor-station-web-model).
-You can override it with `VITE_WEB_MODEL_URL` during the Vite build to use a
-same-origin copy or another CDN. `VITE_API_BASE` is reserved for a future
-backend; with it unset, the local build uses same-origin `/api` routes and the
-web build never calls them.
-
-The desktop version remains the full local fallback for folder-based processing
-and Python-powered optimization.
+Use `npm run dev:all` for desktop development with the API and model proxy.
+The static build does not call the local server.
 
 To compare the browser-oriented export with the Python checkpoint on the
 included test asset:
@@ -99,46 +97,33 @@ python -m tools.python.validate_web_model
 
 ## Privacy
 
-Processing runs locally. Original images are never overwritten.
+The browser saves mask instructions and review progress in IndexedDB. Reopen
+the original media in the same browser profile and origin to recover a draft.
+The desktop and web preview ports have separate storage. Original media is
+not saved in drafts. Clearing site data removes drafts.
 
-## GIF censorship
+## Tracking
 
-### Desktop layer propagation
+Select a frame, paint a mask or select a layer and choose a mode.
+**Precise** uses SAM 2. **Fast** follows translation between nearby frames.
+**Interactive** advances after each painted frame. **Fixed position** copies
+the outline without snapping it to detections.
 
-Select any animation frame, paint a missing area or select an existing layer,
-then use **Frame tracking / Propagate layer** in the layers panel. Choose a frame
-range and forward, backward, or both directions. **Follow motion** estimates
-translation, rotation, and scale, including painted and erased brush strokes.
-**Fixed position** copies the same area unchanged.
+Under **Advanced**, choose **Track all visible layers** to follow each visible
+layer in sequence within one operation. This keeps SAM memory separate
+between subjects. A failed pass stops the operation for review. Undo rolls
+back the whole operation, including outlines replaced by a retry.
 
-The desktop build uses Python OpenCV optical flow when the local server is
-available; the static web build uses the bundled browser tracker. Both return
-the same result shape and power the same review/undo flow. The browser tracker
-is a sparse patch-matching implementation: it works best with visible texture
-and moderate motion, and it stops on the first frame that cannot be matched
-reliably. There is no server upload in the web build.
+Painting on a propagated mask protects it as a keyframe. You can also toggle
+protection under **Advanced**. When a pass reaches that frame it keeps the
+correction and follows it from there, in the selected direction. This is a
+restart from the corrected outline, without interpolation between endpoints.
 
-The source frame stays unchanged and existing layers in other frames are kept.
-Updated frames return to pending review. Tracking stops independently in each
-direction when matches become unreliable and marks the first failed frame in
-the queue. Correct that frame and propagate again over the remaining range.
-**Undo propagation** removes the layers added by the latest run for that animation;
-other layers stay intact. Cancellation keeps completed additions, which can be
-reviewed or undone. Re-running adds layers; undo a previous run if replacing it.
+**Snap to analyzed detections** can align a track with an overlapping automatic
+detection. Other propagated layers are excluded. Review rapid motion, scene
+changes and occlusions before export.
 
-**Snap to analyzed detections** (enabled by default) re-fits each propagated
-outline to the detection on the target frame that overlaps it best by shape
-(rasterized polygon IoU, not bounding boxes). The class label only breaks
-near-ties: a detection that fits clearly worse never wins because of its label.
-A missing or unrelated detection falls back to motion tracking instead of
-jumping to the wrong region. This is the most reliable way to stop drift on
-long animations; the desktop tracker also tries an anchor-guided outline and an
-edge-snapped outline when no detection is available.
-
-Install Python dependencies with `python -m pip install -r requirements.txt` only
-for the desktop build. The static web build has no Python dependency. Optical
-flow works best on small movements with visible texture; occlusions and abrupt
-pose changes require manual corrections in both builds.
+## GIF export
 
 GIFs are expanded into full-canvas frames on load; every frame queues as a
 pending image (labeled `name · f3` with a `GIF 3/24` status) and the Analyze
@@ -156,5 +141,5 @@ frames per file.
   (`gifski-wasm`, AGPL-3.0+) with `gifenc` (MIT) as a fallback. The wasm
   encoder runs in the main thread, so very long animations take longer than
   the desktop binary but keep gifski's palette and temporal dithering quality.
-  When the desktop server is reachable it is preferred for extraction and
-  assembly; otherwise the browser pipeline takes over automatically.
+  The static version always runs in the browser. Desktop falls back to this
+  browser pipeline if its server codecs are unavailable.

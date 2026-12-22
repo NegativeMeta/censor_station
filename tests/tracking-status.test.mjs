@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/history", "modules/tracking"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 const queueModuleSource = readFileSync(new URL("../public/modules/queue.js", import.meta.url), "utf8");
 const i18nSource = readFileSync(new URL("../public/modules/i18n.js", import.meta.url), "utf8");
 const stylesSource = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
@@ -10,10 +11,10 @@ const accordionSource = readFileSync(new URL("../public/accordion.css", import.m
 const settingsSource = readFileSync(new URL("../src/components/SettingsPanel.jsx", import.meta.url), "utf8");
 
 test("tracking marks applied frames edited and stopped frames pending", () => {
-  assert.match(appSource, /function markTrackingFailed\(target, batchId\)/);
+  assert.match(appSource, /function markTrackingFailed\(target, batch\)/);
   assert.match(appSource, /target\.status = "pending"/);
   assert.match(appSource, /target\.status = "edited"/);
-  assert.match(appSource, /showFile\(failedIndex\)/);
+  assert.match(appSource, /await selectQueueItem\(focusIndex\)/);
   assert.match(appSource, /\$\("tracking-start"\)\.value = String\(item\.frameIndex \+ 1\)/);
 });
 

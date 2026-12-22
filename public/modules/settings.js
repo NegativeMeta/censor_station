@@ -6,7 +6,7 @@ export const SETTINGS_VERSION = 1;
 const MODES = ["pixelate", "blur", "lines", "black", "glow-white", "white"];
 const PIXEL_SHAPES = ["square", "circle", "diamond"];
 const TRACKING_DIRECTIONS = ["both", "forward", "backward"];
-const TRACKING_METHODS = ["motion", "fixed"];
+const TRACKING_MODES = ["auto", "fast", "interactive", "fixed"];
 const OPTIMIZER_FORMATS = ["original", "webp", "jpeg", "png"];
 const CLASS_VALUES = ["vagina", "penis", "anus", "nipple", "pubic hair", "female face", "male face"];
 
@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     glowRadius: 20,
     glowStrength: 100,
   },
+  globalMaskPadding: 0,
   brushSize: 24,
   padding: 8,
   threshold: 25,
@@ -52,7 +53,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     "female face": false,
     "male face": false,
   },
-  tracking: { direction: "both", method: "motion", snap: true },
+  tracking: { direction: "both", mode: "auto", snap: true },
   optimizer: { format: "original", quality: 92, lossless: false },
 });
 
@@ -119,6 +120,7 @@ export function normalizeSettings(raw = {}) {
     styles: normalizeStyles(source.styles),
     global: normalizeGlobal(source.global),
     brushSize: asNumber(source.brushSize, 4, 120, DEFAULT_SETTINGS.brushSize),
+    globalMaskPadding: asNumber(source.globalMaskPadding, 0, 60, DEFAULT_SETTINGS.globalMaskPadding),
     padding: asNumber(source.padding, 0, 60, DEFAULT_SETTINGS.padding),
     threshold: asNumber(source.threshold, 10, 90, DEFAULT_SETTINGS.threshold),
     maskThreshold: asNumber(source.maskThreshold, 45, 90, DEFAULT_SETTINGS.maskThreshold),
@@ -131,7 +133,7 @@ export function normalizeSettings(raw = {}) {
     ])),
     tracking: {
       direction: asChoice(tracking.direction, TRACKING_DIRECTIONS, DEFAULT_SETTINGS.tracking.direction),
-      method: asChoice(tracking.method, TRACKING_METHODS, DEFAULT_SETTINGS.tracking.method),
+      mode: asChoice(tracking.mode, TRACKING_MODES, tracking.method === "fixed" ? "fixed" : DEFAULT_SETTINGS.tracking.mode),
       snap: typeof tracking.snap === "boolean" ? tracking.snap : DEFAULT_SETTINGS.tracking.snap,
     },
     optimizer: {

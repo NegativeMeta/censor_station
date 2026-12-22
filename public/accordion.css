@@ -48,6 +48,13 @@
 /* Buttons and selects used to be direct children of the tracking section. */
 .settings-accordion .accordion-panel-inner > .select,
 .settings-accordion .accordion-panel-inner > .button { width: 100%; margin: 6px 0; }
+.tracking-options { margin: 8px 0; font-size: 12px; }
+.tracking-options summary { cursor: pointer; color: var(--neon-cyan); padding: 6px 0; }
+.tracking-options .global-toggle { margin: 5px 0; }
+.tracking-options [hidden] { display: none; }
+.model-status { display: grid; grid-template-columns: auto 1fr; grid-column: 1 / -1; gap: 4px 10px; padding: 5px 2px; font-size: 12px; line-height: 1.5; color: var(--neon-cyan); }
+.model-status span:nth-child(even) { text-align: right; color: #d4bdea; }
+.model-status span:nth-child(odd)::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; background: currentColor; box-shadow: 0 0 6px #47f3fa88; }
 
 /* Global scope switch: an explicit scope control, not a fifth censor type. */
 .global-scope {

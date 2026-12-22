@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const appSource = ["app", "modules/tracking", "modules/detection"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 const mainSource = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
 
 test("the controller imports shared state and visual modules", () => {
@@ -27,12 +28,12 @@ test("the controller imports shared state and visual modules", () => {
   assert.match(mainSource, /window\.__censorStationSignals = uiSignals/);
   assert.match(mainSource, /CENSOR_STATION_CONFIG/);
   assert.match(appSource, /from "\.\/modules\/runtime\.js"/);
-  assert.match(appSource, /from "\.\/modules\/sam2\.js"/);
+  assert.match(appSource, /from "\.\/sam2\.js"/);
   assert.match(appSource, /propagateWithSam2/);
   // One tracker for every mode: the browser module, never a server route.
   assert.match(appSource, /window\.__censorStationSam2/);
   assert.doesNotMatch(appSource, /\/api\/sam2\/track/);
-  assert.match(appSource, /if \(isWebMode\(\)\) throw new Error\("El detector/);
+  assert.match(appSource, /if \(!desktop\) throw new Error\("El detector/);
   assert.doesNotMatch(appSource, /censor-global-state/);
 });
 

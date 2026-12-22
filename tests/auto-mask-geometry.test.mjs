@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { polygonBounds, renderPolygon } from "../public/modules/geometry.js";
 
-const source = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const source = ["app", "modules/editor"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
 const functionSource = (name) => {
   const marker = `function ${name}(`;
   const start = source.indexOf(marker);

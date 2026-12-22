@@ -9,7 +9,7 @@ const signalsSource = readFileSync(new URL("../src/signals.js", import.meta.url)
 // DOM one, so a slider whose value is a constant snaps back on every re-render.
 test("every range slider is bound to the signal its input handler updates", () => {
   const sliders = settingsSource.match(/<input[^>]*type="range"[^>]*>/g) || [];
-  assert.equal(sliders.length, 7);
+  assert.equal(sliders.length, 8);
   for (const slider of sliders) {
     assert.match(slider, /value=\{/, slider);
     assert.doesNotMatch(slider, /value="\d+"/, slider);
