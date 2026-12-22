@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 4 88 8" shape-rendering="crispEdges">
+  <defs>
+    <path id="s" d="M1 0h5v1H2v2h3v1h1v2H5v1H0V6h4V4H1V3H0V1h1z"/>
+    <path id="t" d="M0 0h6v1H4v6H2V1H0z"/>
+    <path id="n" d="M0 0h2v1h1v1h1V0h2v7H4V4H3V3H2v4H0z"/>
+    <path id="o" fill-rule="evenodd" d="M1 0h4v1h1v5H5v1H1V6H0V1h1zm1 1v5h2V1z"/>
+    <g id="censor">
+      <path d="M1 0h5v1H2v5h4v1H1V6H0V1h1zM7 0h6v1H9v2h3v1H9v2h4v1H7z"/>
+      <use href="#n" x="14"/><use href="#s" x="21"/><use href="#o" x="28"/>
+      <path fill-rule="evenodd" d="M35 0h5v1h1v3h-2v1h1v1h1v1h-3V5h-1v2h-2zm2 1v2h2V1z"/>
+    </g>
+    <g id="station">
+      <use href="#s"/><use href="#t" x="7"/>
+      <path fill-rule="evenodd" d="M15 0h4v1h1v6h-2V5h-2v2h-2V1h1zm1 1v3h2V1zM28 0h4v1h-1v5h1v1h-4V6h1V1h-1z"/>
+      <use href="#t" x="21"/><use href="#o" x="33"/><use href="#n" x="40"/>
+    </g>
+  </defs>
+  <use href="#censor" x="20" y="5" fill="#2887bd"/><use href="#station" x="62" y="5" fill="#98278f"/>
+  <use href="#censor" x="20" y="4" fill="#efffff"/><use href="#station" x="62" y="4" fill="#ff84db"/>
+</svg>
