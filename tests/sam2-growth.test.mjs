@@ -138,7 +138,7 @@ test("slow monotonic inflation is caught even when each step is tiny", () => {
 
 test("the first tracked frame never compares its area against the conditioning mask", () => {
   const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
-  assert.match(sam2Source, /let trackedFrames = 0;/);
+  assert.match(sam2Source, /let trackedFrames = guard\.trackedFrames \?\? 0;/);
   assert.match(sam2Source, /const firstTracked = !isCond && trackedFrames === 0;/);
   assert.match(sam2Source, /const drifted = firstTracked \? false : maskDrifted\(area, previousArea\);/);
   assert.match(sam2Source, /if \(!isCond\) trackedFrames \+= 1;/);
@@ -165,7 +165,7 @@ test("conditioning score never poisons the tracked window (repaint second run)",
 
 test("a second run also resets when it arrives with seedPolygon only", () => {
   const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
-  assert.match(sam2Source, /const freshRun = Boolean\(body\.seedMask\) \|\| Boolean\(body\.seedPolygon\);/);
+  assert.match(sam2Source, /const freshRun = !body\.continuation;/);
   assert.match(sam2Source, /const isCond = freshRun && index === 0;/);
 });
 
@@ -196,21 +196,22 @@ test("tensor reads go through tensorData, never raw .data on session outputs", (
 
 test("conditioning happens once per run, never at chunk boundaries", () => {
   const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
-  assert.match(sam2Source, /const freshRun = Boolean\(body\.seedMask\) \|\| Boolean\(body\.seedPolygon\);/);
+  assert.match(sam2Source, /const freshRun = !body\.continuation;/);
   assert.match(sam2Source, /const isCond = freshRun && index === 0;/);
   assert.doesNotMatch(sam2Source, /const isCond = index === 0;/);
-  // Later chunks re-decode the carry frame by memory, not by box.
+  // Later chunks skip the carry frame entirely.
   assert.match(sam2Source, /runFrame\(rt, image, indices\[index\], isCond \? \{ box, reverse \} : \{ reverse \}\)/);
 });
 
 test("the original seed reference persists across chunks and the upscale does not dilate", () => {
   const sam2Source = readFileSync(new URL("../src/sam2Web.js", import.meta.url), "utf8");
-  const appSource = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const appSource = ["app", "modules/tracking"]
+  .map(file => readFileSync(new URL(`../public/${file}.js`, import.meta.url), "utf8")).join("\n");
   assert.match(sam2Source, /if \(!guard\.seedSize\) \{[\s\S]*?guard\.seedSize = \{/);
   assert.match(sam2Source, /if \(!guard\.seedSize\)/);
   assert.match(sam2Source, /seedGrowthExceeded\(area, seedArea\)/);
   assert.match(sam2Source, /slowGrowthExceeded\(area, recentAreas\)/);
-  assert.match(sam2Source, /largeContext\.imageSmoothingEnabled = false;/);
+  assert.match(sam2Source, /const smooth = expandMask\(mask\);/);
   assert.doesNotMatch(sam2Source, /largeContext\.imageSmoothingEnabled = true;/);
   assert.match(appSource, /const seedLayer = \{ \.\.\.layer, padding: 0 \};/);
   assert.match(appSource, /createMaskCanvas\(seedLayer, meta\.width, meta\.height, meta\.scale\)/);

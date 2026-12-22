@@ -159,6 +159,16 @@ export function planMemoryBank(idx, { condFrames = [], nonCondHas = () => false,
   return { blocks, pointerRefs, maxPtrs };
 }
 
+// The next frame only reads six spatial maps, but can still use older
+// pointers. Each direction has a separate bank, with its seed kept apart.
+export function pruneTrackingMemory(bank, idx, reverse) {
+  for (const [frame, entry] of bank) {
+    const age = reverse ? frame - idx : idx - frame;
+    if (age < 0 || age >= MAX_POINTERS - 1) bank.delete(frame);
+    else if (age >= NUM_MASKMEM - 1) entry.feat = null;
+  }
+}
+
 /** Temporal row index inside tpos[] for a planned block. */
 export function blockTposRow(block) {
   return block.kind === "cond" ? NUM_MASKMEM - 1 : block.offset - 1;

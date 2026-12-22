@@ -1,14 +1,7 @@
-/**
- * SAM 2 propagation in chunks.
- *
- * The predictor needs a sequence, not a pair of frames, and the app holds the
- * frames in memory: each request carries a chunk of frames as JPEG data URLs
- * plus the outline of its first frame. Every chunk starts on a frame whose
- * outline is already known, so a boundary can never restart the subject from
- * scratch.
- */
-
+// Each direction starts with the user's seed. Adjacent chunks share one
+// already processed frame to verify continuity of the browser memory bank.
 export const SAM2_CHUNK = 16;
+let nextRunId = 0;
 
 /**
  * @param paths      ordered lists of frames to cover (one per direction)
@@ -39,6 +32,7 @@ export async function propagateWithSam2({
 
   for (const path of paths) {
     if (!path?.length) continue;
+    const runId = ++nextRunId;
     let carry = { frame: item, polygon: seed.polygon, layer: seed };
     let position = 0;
     while (position < path.length) {
@@ -47,17 +41,20 @@ export async function propagateWithSam2({
       const encoded = [];
       const shots = [];
       let meta = null;
-      for (const frame of chunk) {
+      for (const [slot, frame] of chunk.entries()) {
         if (cancelled()) return layers;
-        const shot = await encodeFrame(frame);
-        encoded.push(shot.dataUrl);
+        const shot = slot === 0 && carry.shot ? carry.shot : await encodeFrame(frame);
+        encoded.push(shot.image ?? shot.dataUrl);
         shots.push(shot);
         meta = shot;
-        prepared += 1;
-        onPrepare?.(prepared, totalFrames);
+        if (slot > 0) onPrepare?.(++prepared, totalFrames);
       }
       const body = {
         frames: encoded,
+        runId,
+        continuation: position > 0,
+        isCancelled: cancelled,
+        onFrame: (count) => onProgress?.(layers.size + count),
         // Backward propagation walks descending indices, so the request names
         // the frame of every slot instead of assuming they go up from a start.
         frameIndices: chunk.map((frame) => frame.frameIndex),
@@ -83,8 +80,8 @@ export async function propagateWithSam2({
       const last = chunk[chunk.length - 1];
       const lastPolygon = layers.get(last.frameIndex);
       // Nothing usable came back: stop instead of chaining an empty seed.
-      if (!advanced || !lastPolygon) break;
-      carry = { frame: last, polygon: lastPolygon };
+      if (!advanced || !lastPolygon || result.stop || result.stoppedAt != null) return layers;
+      carry = { frame: last, polygon: lastPolygon, shot: shots.at(-1) };
       position += chunkSize;
       onProgress?.(layers.size);
     }

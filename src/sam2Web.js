@@ -20,13 +20,15 @@
 import {
   SIZE, LOW, TOKENS, HIDDEN, MEM, MEAN, STD,
   parseParams, roundBf16, fixVisionShape, toSeq, toNchw, withoutMemory,
-  planMemoryBank, assembleSpatial, assemblePointers,
+  planMemoryBank, assembleSpatial, assemblePointers, pruneTrackingMemory,
 } from "./sam2VideoMath.js";
 // The params bin is fetched by URL (not imported) so this module stays
 // importable in Node unit tests; Vite copies it to dist/assets verbatim.
 const paramsUrl = `${import.meta.env?.BASE_URL || "/"}assets/sam2-params.bin`;
 
-const MODEL_ROOT = "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/";
+const MODEL_ROOT = import.meta.env?.VITE_APP_MODE === "web"
+  ? "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/3cb090d9d0b4c897281fdcac7765c0f3a888c49f/"
+  : "/models/";
 const MASK_SIZE = LOW; // 256: decoder low-res mask the guards measure
 const GRAPHS = ["vision_encoder", "mask_decoder", "memory_attention", "memory_encoder"];
 
@@ -171,9 +173,7 @@ function framePixels(image, width, height) {
 }
 
 function imageCanvas(image, width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = new OffscreenCanvas(width, height);
   canvas.getContext("2d").drawImage(image, 0, 0, width, height);
   return canvas;
 }
@@ -294,32 +294,23 @@ function simplify(points, tolerance) {
   return points.filter((_, index) => keep[index]);
 }
 
-function maskToPolygon(mask, width, height) {
-  // Upscale without smoothing: a smoothed edge crosses the threshold one pixel
-  // outside the mask and, fed back as the next prompt, inflates it every frame.
-  const small = document.createElement("canvas");
-  small.width = MASK_SIZE;
-  small.height = MASK_SIZE;
-  const smallContext = small.getContext("2d");
-  const image = smallContext.createImageData(MASK_SIZE, MASK_SIZE);
-  for (let index = 0; index < mask.length; index += 1) {
-    const value = mask[index] ? 255 : 0;
-    image.data[index * 4] = value;
-    image.data[index * 4 + 1] = value;
-    image.data[index * 4 + 2] = value;
-    image.data[index * 4 + 3] = 255;
-  }
-  smallContext.putImageData(image, 0, 0);
-  const large = document.createElement("canvas");
-  large.width = SIZE;
-  large.height = SIZE;
-  const largeContext = large.getContext("2d", { willReadFrequently: true });
-  largeContext.imageSmoothingEnabled = false;
-  largeContext.drawImage(small, 0, 0, SIZE, SIZE);
-  const { data } = largeContext.getImageData(0, 0, SIZE, SIZE);
+// Nearest-neighbour expansion directly on binary masks avoids two canvases
+// and a full 1024x1024 RGBA readback per frame.
+export function expandMask(mask) {
+  const factor = SIZE / MASK_SIZE;
   const smooth = new Uint8Array(SIZE * SIZE);
-  for (let index = 0; index < smooth.length; index += 1) smooth[index] = data[index * 4] > 127 ? 1 : 0;
+  for (let y = 0; y < MASK_SIZE; y++) {
+    const row = y * factor * SIZE;
+    for (let x = 0; x < MASK_SIZE; x++) {
+      if (mask[y * MASK_SIZE + x]) smooth.fill(1, row + x * factor, row + (x + 1) * factor);
+    }
+    for (let i = 1; i < factor; i++) smooth.copyWithin(row + i * SIZE, row, row + SIZE);
+  }
+  return smooth;
+}
 
+function maskToPolygon(mask, width, height) {
+  const smooth = expandMask(mask);
   // Trace the inside of the boundary: the contour follower walks foreground
   // pixel centers, which sit half a pixel outside the true edge. Eroding by
   // one pixel before tracing pulls the polygon back onto the object.
@@ -340,10 +331,9 @@ function maskToPolygon(mask, width, height) {
 
 async function loadImage(source) {
   if (typeof source === "string") {
-    const image = new Image();
-    image.src = source;
-    await image.decode();
-    return image;
+    const response = await fetch(source);
+    if (!response.ok) throw new Error("SAM 2: " + response.status);
+    return createImageBitmap(await response.blob());
   }
   return source;
 }
@@ -400,10 +390,10 @@ async function load() {
   loading = (async () => {
     status.state = "loading";
     status.error = "";
-    const ort = await import("onnxruntime-web/webgpu");
-    const providers = (!forceWasm && (await gpuFeatures())) ? ["webgpu"] : ["wasm"];
+    const sessions = {};
     try {
-      const sessions = {};
+      const ort = await import("onnxruntime-web/webgpu");
+      const providers = (!forceWasm && (await gpuFeatures())) ? ["webgpu"] : ["wasm"];
       for (const name of GRAPHS) {
         sessions[name] = await createSession(ort, name, providers);
       }
@@ -417,9 +407,9 @@ async function load() {
       };
       status.state = "ready";
       status.device = providers[0];
-      document.documentElement.dataset.sam2 = JSON.stringify({ available: true, device: providers[0] });
       return runtime;
     } catch (error) {
+      await Promise.allSettled(Object.values(sessions).map(session => session.release()));
       status.state = "failed";
       status.error = error?.message || String(error);
       throw error;
@@ -449,7 +439,12 @@ function bestLowMask(logits, scores) {
 async function seedBoxFromMask(seedMask, width, height) {
   if (!seedMask) return null;
   const maskImg = await loadImage(seedMask);
-  const canvas = imageCanvas(maskImg, width, height);
+  let canvas;
+  try {
+    canvas = imageCanvas(maskImg, width, height);
+  } finally {
+    if (typeof seedMask === "string") maskImg.close();
+  }
   const { data } = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, width, height);
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y += 1) {
@@ -548,61 +543,73 @@ function disposeAll(outputs) {
  */
 async function runFrame(rt, image, frameIndex, { box, reverse = false } = {}) {
   const { ort, vision, decoder, memEncoder, params } = rt;
-  const px = new ort.Tensor("float32", pixelsFor(image), [1, 3, SIZE, SIZE]);
-  const vis = await vision.run({ pixel_values: px });
-  px.dispose();
-
-  const feats2 = await tensorData(vis.feats2);
-  if (!guard.visionPos) guard.visionPos = toSeq(await tensorData(vis.pos2), HIDDEN);
-
-  let pix;
-  let points;
-  let labels;
-  if (box) {
-    pix = new ort.Tensor("float32", withoutMemory(feats2, params), [1, HIDDEN, 64, 64]);
-    points = new ort.Tensor("float32", Float32Array.from(box), [1, 1, 2, 2]);
-    labels = new ort.Tensor("int32", new Int32Array([2, 3]), [1, 1, 2]);
-  } else {
-    pix = new ort.Tensor("float32", await conditionedFeatures(rt, frameIndex, feats2, reverse), [1, HIDDEN, 64, 64]);
-    points = new ort.Tensor("float32", new Float32Array([0, 0]), [1, 1, 1, 2]);
-    labels = new ort.Tensor("int32", new Int32Array([-1]), [1, 1, 1]);
-  }
-
-  const dec = await decoder.run({
-    feats0: vis.feats0,
-    feats1: vis.feats1,
-    feats2: pix,
-    input_points: points,
-    input_labels: labels,
-  });
-  pix.dispose();
-  points.dispose();
-  labels.dispose();
-
-  const scores = Array.from(await tensorData(dec.iou_scores));
-  const mask = bestLowMask(await tensorData(dec.pred_masks), scores);
-  const objectScore = (await tensorData(dec.object_score_logits))[0];
-  const pointerData = Float32Array.from(await tensorData(dec.object_pointer));
-
-  const mem = await memEncoder.run({
-    vision_features: vis.feats2,
-    pred_masks_high_res: dec.high_res_masks,
-    object_score_logits: new ort.Tensor("float32", new Float32Array([objectScore]), [1, 1]),
-    is_mask_from_pts: new ort.Tensor("bool", new Uint8Array([box ? 1 : 0]), [1]),
-  });
-  const entry = {
-    feat: roundBf16(Float32Array.from(await tensorData(mem.memory_tokens))),
-    pointer: pointerData,
+  const owned = new Set();
+  const own = outputs => { owned.add(outputs); return outputs; };
+  const release = outputs => {
+    disposeAll(outputs);
+    owned.delete(outputs);
   };
-  if (!guard.memPos) guard.memPos = Float32Array.from(await tensorData(mem.memory_pos_enc));
-  disposeAll(vis);
-  disposeAll(dec);
-  disposeAll(mem);
+  try {
+    const px = new ort.Tensor("float32", pixelsFor(image), [1, 3, SIZE, SIZE]);
+    const input = own({ pixel_values: px });
+    const vis = own(await vision.run(input));
+    release(input);
 
-  const store = box ? guard.cond : guard.nonCond;
-  store.set(frameIndex, entry);
-  pruneBank(frameIndex, reverse);
-  return { mask, scores, confident: Math.max(...scores, 0), objectScore };
+    const feats2 = await tensorData(vis.feats2);
+    if (!guard.visionPos) guard.visionPos = toSeq(await tensorData(vis.pos2), HIDDEN);
+
+    let pix;
+    let points;
+    let labels;
+    if (box) {
+      pix = new ort.Tensor("float32", withoutMemory(feats2, params), [1, HIDDEN, 64, 64]);
+      points = new ort.Tensor("float32", Float32Array.from(box), [1, 1, 2, 2]);
+      labels = new ort.Tensor("int32", new Int32Array([2, 3]), [1, 1, 2]);
+    } else {
+      pix = new ort.Tensor("float32", await conditionedFeatures(rt, frameIndex, feats2, reverse), [1, HIDDEN, 64, 64]);
+      points = new ort.Tensor("float32", new Float32Array([0, 0]), [1, 1, 1, 2]);
+      labels = new ort.Tensor("int32", new Int32Array([-1]), [1, 1, 1]);
+    }
+
+    const prompts = own({ pix, points, labels });
+    const dec = own(await decoder.run({
+      feats0: vis.feats0,
+      feats1: vis.feats1,
+      feats2: pix,
+      input_points: points,
+      input_labels: labels,
+    }));
+
+    release(prompts);
+    const scores = Array.from(await tensorData(dec.iou_scores));
+    const mask = bestLowMask(await tensorData(dec.pred_masks), scores);
+    const objectScore = (await tensorData(dec.object_score_logits))[0];
+    const pointerData = Float32Array.from(await tensorData(dec.object_pointer));
+
+    const flags = own({
+      object_score_logits: new ort.Tensor("float32", new Float32Array([objectScore]), [1, 1]),
+      is_mask_from_pts: new ort.Tensor("bool", new Uint8Array([box ? 1 : 0]), [1]),
+    });
+    const mem = own(await memEncoder.run({
+      vision_features: vis.feats2,
+      pred_masks_high_res: dec.high_res_masks,
+      ...flags,
+    }));
+    release(vis);
+    release(dec);
+    const entry = {
+      feat: roundBf16(Float32Array.from(await tensorData(mem.memory_tokens))),
+      pointer: pointerData,
+    };
+    if (!guard.memPos) guard.memPos = Float32Array.from(await tensorData(mem.memory_pos_enc));
+
+    const store = box ? guard.cond : guard.nonCond;
+    store.set(frameIndex, entry);
+    pruneTrackingMemory(guard.nonCond, frameIndex, reverse);
+    return { mask, scores, confident: Math.max(...scores, 0), objectScore };
+  } finally {
+    for (const outputs of owned) disposeAll(outputs);
+  }
 }
 
 /** Memory-conditioned feats2 for a tracked frame (memory_attention graph). */
@@ -625,34 +632,21 @@ async function conditionedFeatures(rt, frameIndex, feats2, reverse) {
     pointer_memory: new rt.ort.Tensor("float32", pointer, [tokens, 1, MEM]),
     pointer_memory_position_embeddings: new rt.ort.Tensor("float32", pointerPos, [tokens, 1, MEM]),
   };
-  const res = await rt.attention.run(feeds);
-  const out = await tensorData(res.conditioned_features);
-  disposeAll(feeds);
-  disposeAll(res);
-  return toNchw(out, HIDDEN);
-}
-
-/** Keeps only memories that can still be used (latest frames or near a cond). */
-function pruneBank(idx, reverse) {
-  // Keep what planMemoryBank can still select: the latest 16 tracked frames
-  // in the run direction, plus anything near a conditioning frame (the
-  // propagation may walk back toward it in the other direction).
-  for (const t of [...guard.nonCond.keys()]) {
-    const dist = reverse ? t - idx : idx - t;
-    const recent = dist >= 0 && dist < 16;
-    const nearCond = [...guard.cond.keys()].some((c) => Math.abs(t - c) < 16);
-    if (!recent && !nearCond) guard.nonCond.delete(t);
+  let res;
+  try {
+    res = await rt.attention.run(feeds);
+    const out = await tensorData(res.conditioned_features);
+    return toNchw(out, HIDDEN);
+  } finally {
+    disposeAll(feeds);
+    disposeAll(res);
   }
 }
 
-/**
- * One chunk, same contract as before. The first slot of the chunk is the
- * conditioning frame on a fresh run (`seedMask`) or on later chunks
- * (`seedPolygon`): re-decoding it with its box refreshes the pointer, then
- * tracked frames follow by memory. The bank persists across chunks.
- */
+// Only a new direction may reset the bank. A repeated slot at a chunk
+// boundary is a continuity check and never a second inference.
 async function propagate(body, shots) {
-  const rt = await load();
+  let rt = await load();
   const width = Number(body.width) || SIZE;
   const height = Number(body.height) || SIZE;
   const frames = body.frames || [];
@@ -660,17 +654,22 @@ async function propagate(body, shots) {
   const started = performance.now();
   const polygons = {};
 
-  const freshRun = Boolean(body.seedMask) || Boolean(body.seedPolygon);
+  const freshRun = !body.continuation;
+  if (!freshRun && (!body.runId || guard.runId !== body.runId || guard.lastFrameIndex !== indices[0])) {
+    throw new Error("SAM 2 perdió la referencia del bloque anterior.");
+  }
   if (freshRun) {
     guard = freshGuard();
+    guard.runId = body.runId;
     status.trace = [];
   }
   status.stoppedAt = null;
   guard.numFrames = Math.max(guard.numFrames, ...indices.map((i) => i + 1), 1);
 
-  const box = seedBoxFrom(body.seedPolygon, width, height)
-    || (await seedBoxFromMask(body.seedMask, width, height));
-  if (!box) throw new Error("SAM 2 en el navegador necesita una máscara semilla.");
+  const box = freshRun
+    ? seedBoxFrom(body.seedPolygon, width, height) || await seedBoxFromMask(body.seedMask, width, height)
+    : null;
+  if (freshRun && !box) throw new Error("SAM 2 en el navegador necesita una máscara semilla.");
 
   if (!guard.seedSize) {
     guard.seedSize = {
@@ -687,42 +686,49 @@ async function propagate(body, shots) {
   const reverse = indices.length > 1 && indices[1] < indices[0];
   // The conditioning mask is a coarse anchor: comparing the first tracked
   // frame against it reports "growth" or "shrink" that never happened.
-  let trackedFrames = 0;
+  let trackedFrames = guard.trackedFrames ?? 0;
+  let processed = 0;
 
-  for (let index = 0; index < frames.length; index += 1) {
-    const image = await loadImage(shots?.[index]?.image || frames[index]);
-    const signature = frameSignature(framePixels(image, width, height));
-    if (sceneChanged(signatureGap(previousSignature, signature))) {
-      status.stoppedAt = { frame: indices[index], reason: "scene" };
-      guard.signature = signature;
-      break;
-    }
-    previousSignature = signature;
-
-    // Conditioning happens once per run (the user's seed frame). Later
-    // chunks start on a carry frame that is already in the bank, so it is
-    // tracked by memory like every other frame — re-boxing it here used to
-    // overwrite the conditioning memory and lose the outline at boundaries.
-    const isCond = freshRun && index === 0;
+  for (let index = freshRun ? 0 : 1; index < frames.length; index += 1) {
+    if (body.isCancelled?.()) break;
+    const source = shots?.[index]?.image || frames[index];
+    const image = await loadImage(source);
     let result;
+    const isCond = freshRun && index === 0;
+    let signature;
     try {
-      result = await runFrame(rt, image, indices[index], isCond ? { box, reverse } : { reverse });
-    } catch (error) {
-      if (runtime?.providers?.[0] !== "webgpu") throw error;
-      status.note = "wasm";
-      forceWasm = true;
-      runtime = null;
-      const wasmRt = await load();
-      result = await runFrame(wasmRt, image, indices[index], isCond ? { box, reverse } : { reverse });
+      signature = frameSignature(framePixels(image, width, height));
+      if (sceneChanged(signatureGap(previousSignature, signature))) {
+        status.stoppedAt = { frame: indices[index], reason: "scene" };
+        guard.signature = signature;
+        break;
+      }
+      previousSignature = signature;
+
+      if (body.isCancelled?.()) break;
+      try {
+        result = await runFrame(rt, image, indices[index], isCond ? { box, reverse } : { reverse });
+      } catch (error) {
+        if (runtime?.providers?.[0] !== "webgpu") throw error;
+        status.note = "wasm";
+        forceWasm = true;
+        runtime = null;
+        await releaseSessions(rt);
+        rt = await load();
+        result = await runFrame(rt, image, indices[index], isCond ? { box, reverse } : { reverse });
+      }
+    } finally {
+      if (typeof source === "string") image.close?.();
     }
+    processed++;
     const { mask, scores, confident } = result;
     const polygon = maskToPolygon(mask, width, height);
-    if (index === 0) {
-      let positives = 0;
-      for (const value of mask) if (value) positives += 1;
-      status.lastFrame = { scores, positives, points: polygon.length, size: [width, height], box };
+    if (!isCond && polygon.length < 3) {
+      status.stoppedAt = { frame: indices[index], reason: "mask" };
+      break;
     }
     const area = maskArea(mask);
+    if (isCond) status.lastFrame = { scores, positives: area, points: polygon.length, size: [width, height], box };
     const overlap = maskOverlap(previousMask, mask);
     status.trace.push({ frame: indices[index], score: Number(confident.toFixed(3)), area, overlap: Number(overlap.toFixed(3)) });
     if (status.trace.length > 400) status.trace.shift();
@@ -734,7 +740,7 @@ async function propagate(body, shots) {
     // though the mask is fine, and poisoning the window with it made the
     // first real tracked frames trip the floor on a repainted second run.
     // Conditioning never enters the score window, and the first tracked
-    // frame of a chunk is exempt from the absolute floor (collapse vs the
+    // frame of a run is exempt from the absolute floor (collapse vs the
     // tracked baseline still applies once the window has real samples).
     const isFirstTracked = !isCond && !guard.area;
     if (!isCond && recentScores.length >= 4) {
@@ -750,7 +756,6 @@ async function propagate(body, shots) {
       recentScores.push(confident);
       if (recentScores.length > TRACK_LIMITS.window) recentScores.shift();
     }
-    if (recentScores.length > TRACK_LIMITS.window) recentScores.shift();
     // The area baseline comes from tracked frames only: conditioning is a
     // coarse anchor and can legitimately cover far more than the subject.
     if (!seedArea && area && !isCond) {
@@ -774,20 +779,28 @@ async function propagate(body, shots) {
     guard.lastFrameIndex = indices[index];
     previousArea = area;
     previousMask = mask;
-    recentAreas.push(area);
+    if (!isCond) recentAreas.push(area);
     if (recentAreas.length > TRACK_LIMITS.slowWindow) recentAreas.shift();
     guard.area = area;
     guard.mask = mask;
     guard.signature = signature;
     guard.scores = recentScores;
     if (!isCond) trackedFrames += 1;
+    guard.trackedFrames = trackedFrames;
+    if (!isCond) body.onFrame?.(index);
   }
 
   return {
     polygons,
-    msPerFrame: Math.round((performance.now() - started) / Math.max(1, frames.length)),
+    msPerFrame: Math.round((performance.now() - started) / Math.max(1, processed)),
     stoppedAt: status.stoppedAt ? status.stoppedAt.frame : null,
   };
+}
+
+async function releaseSessions(active) {
+  for (const key of ["vision", "decoder", "attention", "memEncoder"]) {
+    try { await active?.[key]?.release?.(); } catch { /* already released */ }
+  }
 }
 
 export function createSam2Web() {
@@ -807,17 +820,17 @@ export function createSam2Web() {
       const active = runtime;
       runtime = null;
       guard = freshGuard();
-      for (const key of ["vision", "decoder", "attention", "memEncoder"]) {
-        try { await active?.[key]?.release?.(); } catch { /* already released */ }
-      }
+      await releaseSessions(active);
       status.state = "idle";
       status.device = "";
       status.error = "";
       status.note = "";
       status.lastFrame = null;
-      document.documentElement.dataset.sam2 = JSON.stringify({ available: false, device: "" });
+      status.trace = [];
+      status.stoppedAt = null;
     },
     propagate,
+    finishTracking() { guard = freshGuard(); },
     /** One conditioning frame, with the numbers that explain an empty mask. */
     async diagnose({ image, box, width = SIZE, height = SIZE }) {
       const rt = await load();
