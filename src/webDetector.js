@@ -172,9 +172,7 @@ function preprocess(image, region = null, mirror = false) {
   const drawHeight = Math.max(1, Math.round(source.h * scale));
   const padX = (MODEL_INPUT_SIZE - drawWidth) / 2;
   const padY = (MODEL_INPUT_SIZE - drawHeight) / 2;
-  const canvas = document.createElement("canvas");
-  canvas.width = MODEL_INPUT_SIZE;
-  canvas.height = MODEL_INPUT_SIZE;
+  const canvas = new OffscreenCanvas(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE);
   const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "rgb(114, 114, 114)";
   context.fillRect(0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE);
@@ -422,10 +420,22 @@ function collectTopScores(outputs, meta, limit = 5) {
     .slice(0, limit);
 }
 
-export function createWebDetector() {
+export async function runWithTensors(session, input, decode) {
+  let outputs;
+  try {
+    outputs = await session.run({ [session.inputNames[0]]: input });
+    return decode(outputs);
+  } finally {
+    for (const tensor of [input, ...Object.values(outputs || {})]) {
+      try { tensor.dispose(); } catch (error) { console.warn("Tensor disposal failed", error); }
+    }
+  }
+}
+
+export function createWebDetector(configuredUrl) {
   let sessionPromise;
   let runtime = "unavailable";
-  const modelUrl = globalThis.CENSOR_STATION_CONFIG?.webModelUrl || import.meta.env.VITE_WEB_MODEL_URL || MODEL_URL;
+  const modelUrl = configuredUrl || import.meta.env?.VITE_WEB_MODEL_URL || MODEL_URL;
 
   async function loadSession() {
     if (sessionPromise) return sessionPromise;
@@ -456,12 +466,9 @@ export function createWebDetector() {
     sessionPromise = null;
     runtime = "unavailable";
     if (!pending) return;
-    try {
-      const { session } = await pending;
-      await session.release?.();
-    } catch {
-      // The session never finished loading or was already released.
-    }
+    const loaded = await pending.catch(() => null);
+    runtime = "unavailable";
+    if (loaded) await loaded.session.release();
   }
 
   return {
@@ -482,10 +489,11 @@ export function createWebDetector() {
       const runRegion = async (region, regionThreshold, mirror = false) => {
         const meta = preprocess(image, region, mirror);
         const input = new ort.Tensor("float32", meta.data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
-        const outputs = await session.run({ [session.inputNames[0]]: input });
-        const found = decodeDetections(outputs, meta, regionThreshold, classes, clamp(maskThreshold, 0.45, 0.9));
-        if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
-        return mirror ? mirrorDetections(found, region) : found;
+        return runWithTensors(session, input, outputs => {
+          const found = decodeDetections(outputs, meta, regionThreshold, classes, clamp(maskThreshold, 0.45, 0.9));
+          if (diagnostics) topScores.push(...collectTopScores(outputs, meta));
+          return mirror ? mirrorDetections(found, region) : found;
+        });
       };
       for (const region of regions) detections.push(...await runRegion(region, threshold));
       let merged = nonMaxSuppress(detections);

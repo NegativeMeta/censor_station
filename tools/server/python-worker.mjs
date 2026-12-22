@@ -20,6 +20,8 @@ export function createPythonWorker({ projectRoot, moduleName, label, pythonExecu
     for (const request of pending) request.reject(error);
   }
 
+  let stopping;
+
   function ensure() {
     if (state.child && !state.child.killed) return state.child;
 
@@ -33,6 +35,7 @@ export function createPythonWorker({ projectRoot, moduleName, label, pythonExecu
 
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
+      if (state.child !== child) return;
       state.buffer += chunk;
       let newline;
       while ((newline = state.buffer.indexOf("\n")) >= 0) {
@@ -63,11 +66,13 @@ export function createPythonWorker({ projectRoot, moduleName, label, pythonExecu
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => console.error(`[${label}] ${chunk.trim()}`));
     child.on("error", (error) => {
-      if (state.child === child) state.child = null;
+      if (state.child !== child) return;
+      state.child = null;
       rejectPending(new Error(`No se pudo iniciar ${label}: ${error.message}`));
     });
     child.on("close", (code) => {
-      if (state.child === child) state.child = null;
+      if (state.child !== child) return;
+      state.child = null;
       if (state.pending.length) rejectPending(new Error(`${label} terminó con código ${code ?? "desconocido"}.`));
     });
     return child;
@@ -75,6 +80,7 @@ export function createPythonWorker({ projectRoot, moduleName, label, pythonExecu
 
   return {
     request(payload, { onProgress } = {}) {
+      if (stopping) return Promise.reject(new Error(label + " está cerrándose."));
       const child = ensure();
       return new Promise((resolve, reject) => {
         state.pending.push({ resolve, reject, onProgress });
@@ -87,9 +93,16 @@ export function createPythonWorker({ projectRoot, moduleName, label, pythonExecu
       });
     },
     stop() {
-      state.child?.kill();
-      state.child = null;
-      rejectPending(new Error(`${label} fue detenido.`));
+      if (stopping) return stopping;
+      const child = state.child;
+      if (!child) return;
+      stopping = new Promise((resolve, reject) => {
+        child.once("close", resolve);
+        child.once("error", reject);
+        if (!child.kill() && child.exitCode === null) reject(new Error("No se pudo detener " + label));
+      }).finally(() => { stopping = null; });
+      rejectPending(new Error(label + " fue detenido."));
+      return stopping;
     },
   };
 }
