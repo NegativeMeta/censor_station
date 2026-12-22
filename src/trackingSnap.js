@@ -112,7 +112,7 @@ export function snapLayerToDetections(layer, target, threshold = 0.3) {
   const layerArea = polygonArea(polygon);
   if (layerArea <= 0) return null;
   const className = String(layer.class || "").toUpperCase();
-  const candidates = (target?.detections || []).filter((box) => box !== layer && box.polygon?.length >= 3 && box.visible !== false && box.source !== "manual");
+  const candidates = (target?.detections || []).filter((box) => box !== layer && box.polygon?.length >= 3 && box.visible !== false && !box.trackingId && box.source !== "manual");
   if (!candidates.length) return null;
   const scored = candidates.map((detection) => ({
     detection,
